@@ -16,6 +16,31 @@ import os
 
 import random
 
+# action functions for the GPT-4o model
+from openai import OpenAI
+client = OpenAI()
+
+tools = [
+  {
+    "type": "function",
+    "function": {
+      "name": "get_action",
+      "description": "get action for agent to execute",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "integer",
+            "description": "action to take",
+          }
+        },
+        "required": ["action"],
+      },
+    }
+  }
+]
+
+
 class StateToPrompt:
     def __init__(self, api_key, debug=False):
         self.debug = debug
@@ -39,8 +64,19 @@ class StateToPrompt:
                 }
             ],
             model="gpt-4o",
+            
+            # add the action function to the completion
+           tools=tools,
+            tool_choice="required"
         )
-        response = chat_completion.choices[0].message.content
+        
+        #response = chat_completion.choices[0].message.content
+        import json
+        json_response = chat_completion.choices[0].message.tool_calls[0].function.arguments#json.loads(chat_completion.choices[0].message.function_call.arguments)
+        json_response = json.loads(json_response)
+        print(json_response)
+        response = json_response['action']
+        
         end_time = time.time()
         if self.debug:
             print(f"response time: {end_time - start_time}")
@@ -49,10 +85,10 @@ class StateToPrompt:
         # e.g. 1: attack enemy with ranged weapon or Let's proceed with option [4], or just extract the first number
         # from the response
 
-        for char in response:
-            if char.isdigit():
-                response = char
-                break 
+        #for char in response:
+        #    if char.isdigit():
+        #        response = char
+        #        break 
 
         try:
             print(f"response: {response}")
@@ -63,6 +99,7 @@ class StateToPrompt:
         except Exception as e:
             print(e)
             print(f"unusual response: {response}")
+            action = random.choice(info['available_moves']) # assign random action instead
         return action
 
 
