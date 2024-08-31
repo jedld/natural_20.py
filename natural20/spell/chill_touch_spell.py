@@ -3,7 +3,24 @@ from natural20.die_roll import DieRoll
 from natural20.utils.spell_attack_util import evaluate_spell_attack
 from natural20.spell.extensions.hit_computations import AttackSpell
 import pdb
+class ChillTouchSpellUndeadEffect:
+    def __init__(self, source, target):
+        self.source = source
+        self.target = target
 
+    @staticmethod
+    def attack_advantage_modifier(entity, opt=None):
+        if opt['target'] == opt['effect'].source:
+            return [[], ['chill_touch_disadvantage']]
+
+    @staticmethod
+    def end_of_turn(entity, opt=None):
+        if opt['effect'].target:
+            opt['effect'].target.dismiss_effect(opt['effect'])
+
+    @staticmethod
+    def start_of_turn(entity, opt=None):
+        entity.register_event_hook('end_of_turn', ChillTouchSpellUndeadEffect, effect=opt['effect'])
 class ChillTouchSpell(AttackSpell):
     def build_map(self, orig_action):
         def set_target(target):
@@ -92,15 +109,14 @@ class ChillTouchSpell(AttackSpell):
             pdb.set_trace()
 
     @staticmethod
-    def attack_advantage_modifier(entity, opt=None):
-        return [[], ['chill_touch_disadvantage']]
-
-    @staticmethod
     def apply(battle, item):
-
         if item['type'] == 'chill_touch':
             item['source'].add_casted_effect({ "target": item['target'], "effect" : item['effect'] })
             item['target'].register_effect('heal_override', ChillTouchSpell, effect=item['effect'], source=item['source'])
+
             item['source'].register_event_hook('start_of_turn', ChillTouchSpell, effect=item['effect'])
+
             if item['target'].undead():
-                item['target'].register_effect('attack_advantage_modifier', ChillTouchSpell, effect=item['effect'], source=item['source'])
+                chill_touch_undead_efffect = ChillTouchSpellUndeadEffect(item['source'], item['target'])
+                item['source'].register_event_hook('start_of_turn', ChillTouchSpellUndeadEffect, effect=chill_touch_undead_efffect)
+                item['target'].register_effect('attack_advantage_modifier', ChillTouchSpellUndeadEffect, effect=chill_touch_undead_efffect, source=item['source'])
