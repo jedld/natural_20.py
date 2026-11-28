@@ -83,7 +83,7 @@ def compute_max_weapon_range(session, action, range=None):
 
     return range
 
-def damage_modifier(entity, weapon, second_hand=False):
+def damage_modifier(entity, weapon, second_hand=False, thrown=False):
     from natural20.utils.item_mechanics import effective_item_meta
     weapon = effective_item_meta(entity, weapon)
     damage_mod = entity.attack_ability_mod(weapon)
@@ -100,8 +100,13 @@ def damage_modifier(entity, weapon, second_hand=False):
     from natural20.utils.class_mechanics import enhancement_bonus
     damage_mod += enhancement_bonus(entity, weapon)
 
-    # compute damage roll using versatile weapon property
-    if 'versatile' in weapon.get('properties', []) and entity.used_hand_slots() <= 1.0:
+    # compute damage roll using versatile weapon property. The bigger die
+    # applies only "when used with two hands to make a MELEE attack"
+    # (SRD 5.2.1 p.90), so a thrown versatile weapon (Spear) always uses
+    # the one-handed die.
+    if (not thrown
+            and 'versatile' in weapon.get('properties', [])
+            and entity.used_hand_slots() <= 1.0):
         damage_roll = weapon.get('damage_2')
     else:
         damage_roll = weapon.get('damage')

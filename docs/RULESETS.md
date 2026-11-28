@@ -687,9 +687,11 @@ replay bug (Nov-24). Regression tests are in the same
   8d10+24, bludgeoning Greatclub, melee-or-thrown Javelin, passive
   Perception 8; Owlbear climb 40, Perception +5 / Stealth +2, passive
   15, Multiattack two Rend +7 2d8+5 slashing, no Keen Sight and Smell).
-  The 2014 base templates were also corrected (Ogre 7d8+21 / 450 XP /
-  Stealth -1 / bludgeoning Greatclub; Owlbear 11d8, `perception`
-  spelling, claws 2d6+4 slashing).
+  The 2014 base templates were also corrected to the SRD 5.1 text
+  (Ogre 59 = 7d10+21 / 450 XP / Stealth -1 / bludgeoning Greatclub;
+  Owlbear 59 = 7d10+21, `perception` spelling, claws 14 = 2d8+5
+  slashing; hit-dice formulas must stay consistent with the listed
+  maximum — Nov-29 follow-up).
 
 ## Changing edition mid-campaign
 

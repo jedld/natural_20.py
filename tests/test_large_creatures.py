@@ -106,7 +106,7 @@ class LargeCreatureTemplatesTest(unittest.TestCase):
         npc = self.session.npc('owlbear')
         self.assertEqual(59, npc.max_hp())
         props = npc.properties
-        self.assertEqual('11d8', props['hp_die'])
+        self.assertEqual('7d10+21', props['hp_die'])
         self.assertEqual(40, props['speed'])
         self.assertEqual(40, props['speed_climb'])
         self.assertEqual(15, npc.passive_perception())
@@ -122,18 +122,18 @@ class LargeCreatureTemplatesTest(unittest.TestCase):
     def test_2014_base_templates_corrected(self):
         """The base sheets model the 2014 blocks and no longer carry typos."""
         ogre = _sheet(TEMPLATES / 'npcs' / 'ogre.yml')
-        self.assertEqual('7d8+21', ogre['hp_die'])
+        self.assertEqual('7d10+21', ogre['hp_die'])
         self.assertEqual(450, ogre['xp'])
         self.assertEqual({'stealth': -1}, ogre['skills'])
         self.assertEqual('bludgeoning', _action(ogre['actions'], 'Greatclub')['damage_type'])
 
         owl = _sheet(TEMPLATES / 'npcs' / 'owlbear.yml')
-        self.assertEqual('11d8', owl['hp_die'])
+        self.assertEqual('7d10+21', owl['hp_die'])
         # 'perceiption' typo fixed; 2014 owlbear keeps Keen Sight and Smell.
         self.assertEqual({'perception': 3}, owl['skills'])
         self.assertIn('keen_sight_and_smell', owl['attributes'])
         claws = _action(owl['actions'], 'claws')
-        self.assertEqual('2d6+4', claws['damage_die'])
+        self.assertEqual('2d8+5', claws['damage_die'])
         self.assertEqual('slashing', claws['damage_type'])
 
     def test_2014_base_used_without_ruleset_overlay(self):
@@ -149,7 +149,7 @@ class LargeCreatureTemplatesTest(unittest.TestCase):
         session = Session(root_path=str(dest), event_manager=EventManager())
         npc = session.npc('ogre')
         self.assertEqual(59, npc.max_hp())
-        self.assertEqual('7d8+21', npc.properties['hp_die'])
+        self.assertEqual('7d10+21', npc.properties['hp_die'])
         self.assertEqual('bludgeoning',
                          _action(npc.properties['actions'], 'Greatclub')['damage_type'])
 

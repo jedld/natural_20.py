@@ -11,7 +11,7 @@ race:
 alignment: unaligned
 default_ac: 13
 max_hp: 59
-hp_die: 11d8
+hp_die: 7d10+21
 speed: 40
 speed_climb: 40
 passive_perception: 15

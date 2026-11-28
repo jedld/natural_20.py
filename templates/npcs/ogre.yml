@@ -9,7 +9,7 @@ race:
 alignment: chaotic_evil
 default_ac: 11
 max_hp: 59
-hp_die: 7d8+21
+hp_die: 7d10+21
 speed: 40
 passive_perception: 9
 darkvision: 60

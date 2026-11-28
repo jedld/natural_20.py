@@ -173,7 +173,8 @@ class AttackAction(Action):
                 weapon_name = "Cat's Claws"
             label = self.t(i18n_token, name=str(self.action_type), weapon_name=weapon_name,
                      mod=f"+{attack_mod}" if attack_mod >= 0 else attack_mod,
-                     dmg=damage_modifier(self.source, weapon, second_hand=self.second_hand()))
+                     dmg=damage_modifier(self.source, weapon, second_hand=self.second_hand(),
+                                         thrown=bool(self.thrown)))
             from natural20.weapon_mastery import active_masteries, MASTERY_LABELS
             masteries = active_masteries(self.source, weapon)
             if masteries:
@@ -1567,7 +1568,8 @@ class AttackAction(Action):
             attack_name = weapon['name']
             ammo_type = weapon.get('ammo', None)
             attack_mod = self.source.attack_roll_mod(weapon)
-            damage_roll = damage_modifier(self.source, weapon, second_hand=self.second_hand())
+            damage_roll = damage_modifier(self.source, weapon, second_hand=self.second_hand(),
+                                          thrown=bool(self.thrown))
 
             # Tabaxi - Cat's Claws: unarmed strikes deal slashing damage.
             if (
