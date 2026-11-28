@@ -800,10 +800,6 @@ class ComprehendLanguagesSpell(UtilityWizardSpell):
                  'effect': self, 'spell': self.properties}]
 
 
-class FlySpell(UtilityWizardSpell):
-    TARGET_TYPES = ['allies', 'self']
-
-
 class GustOfWindSpell(AreaSaveSpell):
     BASE_DAMAGE = '0d6'
     PER_SLOT_DAMAGE = '0d6'

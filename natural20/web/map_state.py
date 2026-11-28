@@ -193,6 +193,7 @@ def build_map_geometry(battle_map, catalog=None) -> dict:
     doors = []
     water = []
     water_set = set()
+    ramp_cells: list = []
     models = catalog if catalog is not None else load_vtt3d_catalog(getattr(battle_map, 'session', None))
 
     def _add_solid(x, y):
@@ -276,12 +277,28 @@ def build_map_geometry(battle_map, catalog=None) -> dict:
                 obj_type = str(getattr(obj, 'type', None) or (getattr(obj, 'properties', None) or {}).get('type') or '').lower()
                 if obj_type == 'water':
                     _add_water(x, y)
+                if obj_type in ('ramp', 'stairs') or (getattr(obj, 'properties', None) or {}).get('ramp') or (getattr(obj, 'properties', None) or {}).get('stairs'):
+                    ramp_cells.append([x, y])
+
+    # Per-square surface elevation (feet from baseline; negative = pits),
+    # row-major [y * width + x] like the other geometry arrays. The 3D client
+    # extrudes cliff faces between squares that differ by more than
+    # elevation_step_ft.
+    elevation: list = []
+    has_elevation = bool(getattr(battle_map, 'has_elevation', lambda: False)())
+    if has_elevation:
+        for y in range(int(height)):
+            for x in range(int(width)):
+                elevation.append(round(float(battle_map.elevation_ft_at(x, y)), 3))
 
     return {
         'solid_walls': solid,
         'edge_walls': edge_walls,
         'doors': doors,
         'water': water,
+        'elevation': elevation,
+        'elevation_step_ft': round(float(getattr(battle_map, 'elevation_step_ft', 0.0)), 3),
+        'ramp_cells': ramp_cells,
     }
 
 
@@ -308,6 +325,7 @@ def entities_from_tiles(tiles: Iterable[dict], battle_map=None,
             'max_hp': tile.get('max_hp'),
             'prone': bool(tile.get('prone')),
             'flying': bool(tile.get('is_flying') or tile.get('flying')),
+            'altitude_ft': float(tile.get('altitude_ft') or 0.0),
             'hiding': bool(tile.get('hiding')),
             'dead': bool(tile.get('dead')),
             'unconscious': bool(tile.get('unconscious')),

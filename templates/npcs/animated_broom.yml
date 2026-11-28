@@ -10,6 +10,8 @@ max_hp: 17
 hp_die: 5d6
 speed: 50
 speed_fly: 50
+# SRD: "fly 50 ft. (hover)" (docs/CAMPAIGN_BUILDING.md).
+hover: true
 passive_perception: 7
 blindsight: 30
 token:

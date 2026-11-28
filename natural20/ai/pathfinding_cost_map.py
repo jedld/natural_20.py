@@ -7,6 +7,7 @@ import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from natural20.ai.path_compute import MAX_DISTANCE, PathCompute
+from natural20.utils import elevation as elevation_rules
 
 # Outgoing edge order: same nested loops as PathCompute.get_neighbors
 DIR_OFFSETS: Tuple[Tuple[int, int], ...] = (
@@ -84,6 +85,11 @@ def build_pathfinding_snapshot(
     blocked: List[bool] = []
     pass_normal: List[int] = []
     pass_squeeze: List[int] = []
+    # Per-square surface elevation in feet (0 when the map is flat), so the
+    # JS A* mirror can apply the same climb costs as PathCompute.
+    elevation: List[float] = []
+    ramp: List[bool] = []
+    has_elevation = bool(getattr(battle_map, 'has_elevation', lambda: False)())
 
     for y in range(h):
         for x in range(w):
@@ -98,6 +104,8 @@ def build_pathfinding_snapshot(
 
             pn = 0
             ps = 0
+            elevation.append(round(float(battle_map.elevation_ft_at(x, y)), 3) if has_elevation else 0.0)
+            ramp.append(bool(elevation_rules.square_is_ramped(battle_map, x, y)) if has_elevation else False)
             for di, (dx, dy) in enumerate(DIR_OFFSETS):
                 nx, ny = x + dx, y + dy
                 if not (0 <= nx < w and 0 <= ny < h):
@@ -133,6 +141,7 @@ def build_pathfinding_snapshot(
         'entity': {
             'prone': bool(entity.prone()) if entity is not None and hasattr(entity, 'prone') else False,
             'flying': bool(entity.is_flying()) if entity is not None and hasattr(entity, 'is_flying') else False,
+            'climb_speed': float(getattr(entity, 'climb_speed', lambda: 0)() or 0) if entity is not None else 0.0,
         },
         'difficult': difficult,
         'hazard': hazard,
@@ -140,6 +149,9 @@ def build_pathfinding_snapshot(
         'blocked': blocked,
         'pass_normal': pass_normal,
         'pass_squeeze': pass_squeeze,
+        'elevation': elevation,
+        'elevation_step_ft': round(float(getattr(battle_map, 'elevation_step_ft', 0.0)), 3),
+        'ramp': ramp,
     }
 
 
@@ -173,6 +185,10 @@ class SnapshotPathCompute:
         self._door = list(snapshot.get('door') or [])
         self._pass_normal = list(snapshot.get('pass_normal') or [])
         self._pass_squeeze = list(snapshot.get('pass_squeeze') or [])
+        self._elevation = list(snapshot.get('elevation') or [])
+        self._ramp = list(snapshot.get('ramp') or [])
+        self._elevation_step_ft = float(snapshot.get('elevation_step_ft') or 0.0)
+        self._climb_speed = float(ent.get('climb_speed') or 0)
         self._allowed_hazard: set = set()
 
     def _idx(self, x: int, y: int) -> int:
@@ -190,12 +206,32 @@ class SnapshotPathCompute:
     def _is_hazard(self, x: int, y: int) -> bool:
         return self._tile(self._hazard, x, y)
 
+    def _elevation_climb_cost(self, src: Optional[Tuple[int, int]], x: int, y: int) -> float:
+        """Mirror of ``elevation_rules.climb_cost_grids`` on snapshot arrays."""
+        if self.flying or not self._elevation or src is None:
+            return 0.0
+        si = self._idx(src[0], src[1])
+        di = self._idx(x, y)
+        if si >= len(self._elevation) or di >= len(self._elevation):
+            return 0.0
+        step_ft = self._elevation_step_ft or elevation_rules.STEP_FT
+        delta = float(self._elevation[di]) - float(self._elevation[si])
+        if abs(delta) <= step_ft or delta <= 0:
+            return 0.0
+        if (di < len(self._ramp) and self._ramp[di]) or (si < len(self._ramp) and self._ramp[si]):
+            return 0.0
+        if self._climb_speed > 0:
+            return delta / self._climb_speed
+        return delta / self.feet_per_grid
+
     def _base_move_cost(self, x: int, y: int, src: Optional[Tuple[int, int]] = None) -> float:
         cost = 2.0 if self._tile(self._difficult, x, y) and not self.flying else 1.0
         if self.prone:
             cost += 1.0
-        if src and src[0] != x and src[1] != y:
-            cost += 0.1
+        if src:
+            cost += self._elevation_climb_cost(src, x, y)
+            if src[0] != x and src[1] != y:
+                cost += 0.1
         return cost
 
     def _heuristic(self, cx: int, cy: int, dx: int, dy: int) -> float:

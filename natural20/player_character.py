@@ -1577,6 +1577,12 @@ class PlayerCharacter(Entity, Fighter, Rogue, Wizard, Cleric, Paladin, Warlock, 
     armor = next((equipment for equipment in reversed(equipped_meta) if equipment['type'] == 'armor'), None)
     shield = next((equipment for equipment in reversed(equipped_meta) if equipment['type'] == 'shield'), None)
 
+    # A shield's AC bonus. ``bonus_ac`` is the canonical item key (see the
+    # bundled ``shield``); ``ac_bonus`` is accepted as an alias so a
+    # campaign-authored magic shield can't break the AC math or the sheets.
+    shield_ac = 0 if shield is None else (
+        shield.get('bonus_ac', shield.get('ac_bonus', 0)) + shield.get('magic_bonus', 0))
+
     # Collect magic AC bonus from accessories (Ring of Protection, Cloak of Protection, etc.)
     from natural20.utils.item_mechanics import is_attuned
     accessory_ac_bonus = 0
@@ -1591,7 +1597,6 @@ class PlayerCharacter(Entity, Fighter, Rogue, Wizard, Cleric, Paladin, Warlock, 
     if self.class_feature('natural_armor'):
       shell_bonus = 4 if getattr(self, '_in_shell', False) else 0
       base_ac = 17 + shell_bonus
-      shield_ac = 0 if shield is None else shield['bonus_ac'] + shield.get('magic_bonus', 0)
       return base_ac + shield_ac + accessory_ac_bonus
 
     # Monk - Unarmored Defense (5e SRD): while wearing no armor and no
@@ -1603,7 +1608,6 @@ class PlayerCharacter(Entity, Fighter, Rogue, Wizard, Cleric, Paladin, Warlock, 
     # AC = 10 + DEX modifier + CON modifier.  A shield is allowed and
     # adds its AC bonus on top.
     if armor is None and self.class_feature('unarmored_defense_barbarian'):
-      shield_ac = 0 if shield is None else shield['bonus_ac'] + shield.get('magic_bonus', 0)
       return 10 + self.dex_mod() + self.con_mod() + shield_ac + accessory_ac_bonus
 
     if armor is None:
@@ -1616,8 +1620,6 @@ class PlayerCharacter(Entity, Fighter, Rogue, Wizard, Cleric, Paladin, Warlock, 
           dex_cap = 3
       dex_bonus = self.dex_mod() if dex_cap is None else min(self.dex_mod(), dex_cap)
       armor_ac = armor['ac'] + armor.get('magic_bonus', 0) + dex_bonus + (1 if self.class_feature('defense') else 0)
-
-    shield_ac = 0 if shield is None else shield['bonus_ac'] + shield.get('magic_bonus', 0)
 
     return armor_ac + shield_ac + accessory_ac_bonus
 
@@ -1967,6 +1969,9 @@ class PlayerCharacter(Entity, Fighter, Rogue, Wizard, Cleric, Paladin, Warlock, 
       'npc_actions': copy.deepcopy(getattr(self, 'npc_actions', None) or []),
       'journal': copy.deepcopy(getattr(self, 'journal', []) or []),
       '_in_shell': getattr(self, '_in_shell', False),
+      # Hover state for flyers (docs/ELEVATION.md).
+      'flying': bool(self.flying),
+      'altitude_ft': float(getattr(self, 'altitude_ft', 0.0) or 0.0),
     }
     from natural20.weapon_mastery import mastery_state_to_dict
     base_dict.update(mastery_state_to_dict(self))
@@ -2016,6 +2021,14 @@ class PlayerCharacter(Entity, Fighter, Rogue, Wizard, Cleric, Paladin, Warlock, 
     player_character.seed_initial_journal_from_properties()
     # Tortle shell state
     player_character._in_shell = data.get('_in_shell', False)
+    # Hover state for flyers: only keep the flag if the creature can still
+    # fly (an expired Fly spell's effect is gone; land instead of floating).
+    player_character.altitude_ft = float(data.get('altitude_ft') or 0.0)
+    if data.get('flying') and player_character.fly_speed():
+        player_character.flying = True
+    else:
+        player_character.flying = False
+        player_character.altitude_ft = 0.0
     from natural20.weapon_mastery import mastery_state_from_dict
     mastery_state_from_dict(player_character, data)
     return player_character

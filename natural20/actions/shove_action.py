@@ -240,7 +240,9 @@ class ShoveAction(Action):
                         except Exception:
                             still_on_map = False
                         if still_on_map:
-                            target_map.move_to(item["target"], *dest, battle)
+                            target_map.forced_move_to(
+                                item["target"], dest[0], dest[1], battle,
+                                source=item.get("source"), cause='is shoved')
             event_manager.received_event(
                 {
                     "event": "shove",

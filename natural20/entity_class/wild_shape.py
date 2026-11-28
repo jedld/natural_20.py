@@ -170,6 +170,18 @@ def _apply_beast_overlay(druid, props, set_full_hp=True, beast_id=None, replace_
   druid.properties['attributes'] = props.get('attributes', []) or []
   druid.properties['resistances'] = props.get('resistances', []) or []
 
+  # Movement modes are part of the form: the beast's fly/climb/swim speeds
+  # replace the creature's own (snapshot/restore below). A flying form also
+  # sets the flying flag so elevation edges stop applying to its movement
+  # (docs/ELEVATION.md); a spell-granted flight is left untouched.
+  for move_key in ('speed_fly', 'speed_climb', 'speed_swim'):
+    if props.get(move_key) is not None:
+      druid.properties[move_key] = props[move_key]
+    else:
+      druid.properties.pop(move_key, None)
+  if druid.fly_speed():
+    druid.flying = True
+
   # Token / portrait overlay so the VTT renders the beast form.
   beast_token = props.get('token')
   if beast_token is not None:
@@ -209,6 +221,9 @@ def assume_form(druid, beast_id, props, *, source='wild_shape', replace_mental=F
     'max_hp_property': druid.properties.get('max_hp'),
     'hp_current': druid.attributes.get('hp'),
     'speed': druid.properties.get('speed'),
+    'speed_fly': druid.properties.get('speed_fly'),
+    'speed_climb': druid.properties.get('speed_climb'),
+    'speed_swim': druid.properties.get('speed_swim'),
     'size': druid.properties.get('size'),
     'race': copy.deepcopy(druid.properties.get('race')),
     'default_ac': druid.properties.get('default_ac'),
@@ -246,6 +261,9 @@ def scrub_properties_for_serialization(properties, state):
     out['max_hp'] = snap['max_hp_property']
   for key, snap_key in (
     ('speed', 'speed'),
+    ('speed_fly', 'speed_fly'),
+    ('speed_climb', 'speed_climb'),
+    ('speed_swim', 'speed_swim'),
     ('size', 'size'),
     ('race', 'race'),
     ('default_ac', 'default_ac'),
@@ -310,6 +328,9 @@ def revert(druid, overflow_damage=0, battle=None):
 
   for key, snap_key in (
     ('speed', 'speed'),
+    ('speed_fly', 'speed_fly'),
+    ('speed_climb', 'speed_climb'),
+    ('speed_swim', 'speed_swim'),
     ('size', 'size'),
     ('race', 'race'),
     ('default_ac', 'default_ac'),
@@ -321,6 +342,16 @@ def revert(druid, overflow_damage=0, battle=None):
       druid.properties.pop(key, None)
     else:
       druid.properties[key] = val
+
+  # Re-evaluate the flying flag from the restored movement modes plus any
+  # still-active fly_speed effect (a granted flight outlasts the beast form).
+  aloft = druid.flying and float(getattr(druid, 'altitude_ft', 0.0) or 0.0) > 0.0
+  druid.flying = bool(druid.fly_speed())
+  # A hovering giant-eagle druid who reverts to a walking form has nothing
+  # holding them up any more: they fall (docs/ELEVATION.md).
+  if aloft and not druid.flying and hasattr(druid, 'fall_if_airborne'):
+    druid.fall_if_airborne(battle=battle,
+                           cause='reverts from a flying form and falls')
 
   # Restore token / portrait. Only re-add the key if the original had it.
   for key, snap_key, has_key in (

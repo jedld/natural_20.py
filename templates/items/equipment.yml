@@ -930,7 +930,7 @@ celestial_shield_of_the_hidden_lord:
   rarity: rare
   weight: 6
   subtype: magic_item
-  ac_bonus: 2
+  bonus_ac: 2
   properties:
     - detects_evil
   item_class: MagicSpellItem

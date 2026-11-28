@@ -919,6 +919,18 @@ chasm:
   token_image: pit_trap
   token:
     - "_"
+ramp:
+  name: Ramp
+  description: A graded slope. Height differences do not block movement through this square (D&D 5e terrain).
+  passable: true
+  placeable: true
+  ramp: true
+stairs:
+  name: Stairs
+  description: Steps cut into the elevation change. Height differences do not block movement through this square (D&D 5e terrain).
+  passable: true
+  placeable: true
+  stairs: true
 
 teleporter:
   color: blue

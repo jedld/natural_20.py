@@ -3,6 +3,7 @@
 import html
 
 from natural20.item_library.object import Object
+from natural20.utils import elevation as elevation_rules
 from natural20.web.grapple_info import grapple_info, grapple_tooltip_lines
 
 
@@ -69,6 +70,13 @@ def build_terrain_tooltip(tile, battle_map=None, battle=None, entity=None, map_o
     description = []
     if tile.get('difficult'):
         description.append("Difficult Terrain")
+    elev_ft = tile.get('elevation_ft')
+    if elev_ft:
+        label = "Elevation" if elev_ft > 0 else "Depression"
+        steps = abs(float(elev_ft)) / elevation_rules.STEP_FT
+        description.append(f"{label}: {elev_ft:g} ft{' — climb' if steps > 1 else ''}")
+    if tile.get('ramp'):
+        description.append("Ramp / Stairs")
 
     things = []
     if entity is not None:
