@@ -898,6 +898,15 @@ class Npc(Entity, Multiattack, Lootable, Inventory, EventLoader, Mimic):
             }
         from natural20.weapon_mastery import mastery_state_from_dict
         mastery_state_from_dict(npc, data)
+        # Hover state for flyers: keep the flag only when the creature can
+        # still fly (speed_fly or a restored fly_speed effect); otherwise the
+        # persisted altitude is meaningless and we land it.
+        npc.altitude_ft = float(data.get('altitude_ft') or 0.0)
+        if data.get('flying') and npc.fly_speed():
+            npc.flying = True
+        else:
+            npc.flying = bool(npc.fly_speed())
+            npc.altitude_ft = 0.0
         from natural20.utils.polymorph import reapply_after_load
         reapply_after_load(npc)
         return npc

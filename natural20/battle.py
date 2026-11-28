@@ -1299,6 +1299,26 @@ class Battle():
         opts['battle'] = self
         return action.resolve(self.session, self.map_for(action.source), opts) if action else None
 
+    def settle_airborne_combatants(self, source=None):
+        """Drop any flying combatant that can no longer stay aloft.
+
+        PHB flying movement: a flying creature knocked prone, reduced to speed
+        0 or otherwise deprived of the ability to move falls, unless it hovers
+        or is held aloft by magic. Conditions are usually applied on someone
+        else's turn, so this runs after every committed action as well as at
+        the top of each turn (``Entity.check_airborne``).
+        """
+        try:
+            entities = list(self.entities)
+        except Exception:
+            return
+        for entity in entities:
+            try:
+                if getattr(entity, 'flying', False) and entity.is_airborne():
+                    entity.check_airborne(battle=self, source=source)
+            except Exception:
+                continue
+
     def commit(self, action):
         if action is None:
             print('action is None')
@@ -1454,6 +1474,11 @@ class Battle():
                             })
                     except Exception:
                         pass
+
+        # PHB flying movement: an action that leaves a flyer prone, asleep,
+        # stunned, paralyzed or without a flying speed drops it out of the air
+        # as part of the same action (docs/ELEVATION.md, "Falling").
+        self.settle_airborne_combatants(getattr(action, 'source', None))
 
         self.battle_log.append(action)
         return None

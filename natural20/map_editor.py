@@ -1064,7 +1064,18 @@ def build_edit_overlay(map_properties: dict[str, Any], session: Any | None = Non
                     parent_layer=layer_name,
                 )
 
-    return {"items": items, "terrain": terrain, "annotations": _annotations_for_overlay(map_properties)}
+    return {
+        "items": items,
+        "terrain": terrain,
+        "annotations": _annotations_for_overlay(map_properties),
+        # Elevation authoring layers (docs/ELEVATION.md): group paint groups
+        # and individual per-tile overrides, rendered by the edit-mode
+        # elevation editor.
+        "elevation": {
+            "regions": copy.deepcopy(map_block.get("elevation_regions") or []),
+            "overrides": copy.deepcopy(map_block.get("elevation_overrides") or []),
+        },
+    }
 
 
 def _annotations_for_overlay(map_properties: dict[str, Any]) -> list[dict[str, Any]]:
@@ -2333,3 +2344,215 @@ def apply_terrain_removal_to_live_map(
     _resync_terrain_tile(battle_map, int(removal["x"]), int(removal["y"]))
     if hasattr(battle_map, "_compute_lights"):
         battle_map._compute_lights()
+
+
+# ---------------------------------------------------------------------------
+# Elevation authoring (edit mode)
+#
+# Two separately-managed layers (docs/ELEVATION.md):
+#
+# * group level     — ``map.elevation_regions`` paint groups (rect / circle /
+#                     polygon with an absolute ``elevation`` or a
+#                     ``raise``/``lower`` delta), plus the authored
+#                     ``map.elevation`` grid rows.
+# * individual tile — ``map.elevation_overrides`` per-square entries.
+#
+# The engine applies overrides *after* the grid rows and every group, so an
+# individual tile-level setting prevails over a group-level one
+# (``natural20/utils/elevation.py``).
+# ---------------------------------------------------------------------------
+
+ELEVATION_REGION_SHAPES = ("rect", "circle", "polygon")
+
+
+def _elevation_ft(value: Any) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _elevation_cell(value: Any) -> int:
+    return int(_elevation_ft(value))
+
+
+def elevation_edit_state(session, map_name: str) -> dict[str, Any]:
+    """Return the editable elevation layers of a map YAML document.
+
+    ``{"grid_rows": [...], "regions": [...], "overrides": [...], "size": [w, h]}``
+    — the raw authored ``map.elevation`` rows (group grid), the
+    ``elevation_regions`` paint groups, and the per-tile
+    ``elevation_overrides``.
+    """
+    path = resolve_map_yaml_path(session, map_name)
+    block = _map_block(load_map_document(path))
+    return {
+        "grid_rows": copy.deepcopy(block.get("elevation") or []),
+        "regions": copy.deepcopy(block.get("elevation_regions") or []),
+        "overrides": copy.deepcopy(block.get("elevation_overrides") or []),
+        "size": list(_map_dimensions(block)),
+    }
+
+
+def normalize_elevation_region(region: Any) -> dict[str, Any]:
+    """Validate one paint-group spec and rewrite it into canonical keys."""
+    if not isinstance(region, dict):
+        raise ValueError("elevation region must be a mapping")
+    shape = str(region.get("shape") or "").strip().lower()
+    if shape in ("rectangle", "box"):
+        shape = "rect"
+    elif shape == "disc":
+        shape = "circle"
+    elif shape == "poly":
+        shape = "polygon"
+    if shape not in ELEVATION_REGION_SHAPES:
+        raise ValueError(f"unsupported elevation region shape: {region.get('shape')}")
+
+    normalized: dict[str, Any] = {"shape": shape}
+    if shape == "rect":
+        normalized["x"] = _elevation_cell(region.get("x"))
+        normalized["y"] = _elevation_cell(region.get("y"))
+        width = _elevation_cell(region.get("width", region.get("w")))
+        height = _elevation_cell(region.get("height", region.get("h")))
+        if width <= 0 or height <= 0:
+            raise ValueError("rect regions need a positive width and height")
+        normalized["width"] = width
+        normalized["height"] = height
+    elif shape == "circle":
+        normalized["cx"] = _elevation_cell(region.get("cx", region.get("x")))
+        normalized["cy"] = _elevation_cell(region.get("cy", region.get("y")))
+        radius = _elevation_ft(region.get("radius", region.get("r")))
+        if radius <= 0:
+            raise ValueError("circle regions need a positive radius")
+        normalized["radius"] = radius
+    else:
+        raw_points = region.get("points") or region.get("polygon") or []
+        points = []
+        for point in raw_points:
+            parts = point.replace(",", " ").split() if isinstance(point, str) else list(point)
+            if len(parts) < 2:
+                raise ValueError("polygon points need an x and y coordinate")
+            points.append([_elevation_cell(parts[0]), _elevation_cell(parts[1])])
+        if len(points) < 3:
+            raise ValueError("polygon regions need at least 3 points")
+        normalized["points"] = points
+
+    if region.get("elevation") is not None and str(region.get("elevation")).strip() != "":
+        normalized["elevation"] = _elevation_ft(region.get("elevation"))
+    elif region.get("raise") is not None and str(region.get("raise")).strip() != "":
+        normalized["raise"] = _elevation_ft(region.get("raise"))
+    elif region.get("lower") is not None and str(region.get("lower")).strip() != "":
+        normalized["lower"] = _elevation_ft(region.get("lower"))
+    else:
+        raise ValueError("elevation region needs an elevation, raise or lower value")
+    return normalized
+
+
+def _override_positions(overrides: Any) -> dict[tuple[int, int], dict[str, Any]]:
+    by_pos: dict[tuple[int, int], dict[str, Any]] = {}
+    for entry in overrides or []:
+        if not isinstance(entry, dict) or entry.get("x") is None or entry.get("y") is None:
+            continue
+        by_pos[(_elevation_cell(entry.get("x")), _elevation_cell(entry.get("y")))] = entry
+    return by_pos
+
+
+def set_elevation_tile_overrides(
+    session,
+    map_name: str,
+    squares,
+    elevation_ft: float,
+) -> list[dict[str, Any]]:
+    """Set the individual (per-tile) elevation of ``squares`` to
+    ``elevation_ft`` in the map YAML and return the resulting override list."""
+    path = resolve_map_yaml_path(session, map_name)
+    data = load_map_document(path)
+    block = _map_block(data)
+    by_pos = _override_positions(block.get("elevation_overrides"))
+    value = _elevation_ft(elevation_ft)
+    for square in squares or []:
+        if isinstance(square, dict):
+            x, y = _elevation_cell(square.get("x")), _elevation_cell(square.get("y"))
+        else:
+            x, y = _elevation_cell(square[0]), _elevation_cell(square[1])
+        by_pos[(x, y)] = {"x": x, "y": y, "elevation": value}
+    overrides = [by_pos[key] for key in sorted(by_pos)]
+    block["elevation_overrides"] = overrides
+    save_map_document(path, data)
+    return overrides
+
+
+def clear_elevation_tile_overrides(
+    session,
+    map_name: str,
+    squares=None,
+    clear_all: bool = False,
+) -> list[dict[str, Any]]:
+    """Remove individual tile elevation overrides from the map YAML (the
+    squares fall back to their group-level value) and return what remains."""
+    path = resolve_map_yaml_path(session, map_name)
+    data = load_map_document(path)
+    block = _map_block(data)
+    by_pos = _override_positions(block.get("elevation_overrides"))
+    if clear_all:
+        by_pos.clear()
+    else:
+        for square in squares or []:
+            if isinstance(square, dict):
+                x, y = _elevation_cell(square.get("x")), _elevation_cell(square.get("y"))
+            else:
+                x, y = _elevation_cell(square[0]), _elevation_cell(square[1])
+            by_pos.pop((x, y), None)
+    overrides = [by_pos[key] for key in sorted(by_pos)]
+    block["elevation_overrides"] = overrides
+    save_map_document(path, data)
+    return overrides
+
+
+def create_elevation_region(session, map_name: str, region: dict[str, Any]) -> dict[str, Any]:
+    """Append one group-level paint group to ``map.elevation_regions``."""
+    path = resolve_map_yaml_path(session, map_name)
+    data = load_map_document(path)
+    block = _map_block(data)
+    regions = list(block.get("elevation_regions") or [])
+    normalized = normalize_elevation_region(region)
+    regions.append(normalized)
+    block["elevation_regions"] = regions
+    save_map_document(path, data)
+    return {"regions": regions, "index": len(regions) - 1, "region": normalized}
+
+
+def update_elevation_region(
+    session,
+    map_name: str,
+    index: int,
+    region: dict[str, Any],
+) -> dict[str, Any]:
+    """Replace the group-level paint group at ``index``."""
+    path = resolve_map_yaml_path(session, map_name)
+    data = load_map_document(path)
+    block = _map_block(data)
+    regions = list(block.get("elevation_regions") or [])
+    index = int(index)
+    if index < 0 or index >= len(regions):
+        raise IndexError(f"elevation region index out of range: {index}")
+    normalized = normalize_elevation_region(region)
+    regions[index] = normalized
+    block["elevation_regions"] = regions
+    save_map_document(path, data)
+    return {"regions": regions, "index": index, "region": normalized}
+
+
+def delete_elevation_region(session, map_name: str, index: int) -> list[dict[str, Any]]:
+    """Remove the group-level paint group at ``index``."""
+    path = resolve_map_yaml_path(session, map_name)
+    data = load_map_document(path)
+    block = _map_block(data)
+    regions = list(block.get("elevation_regions") or [])
+    index = int(index)
+    if index < 0 or index >= len(regions):
+        raise IndexError(f"elevation region index out of range: {index}")
+    del regions[index]
+    block["elevation_regions"] = regions
+    save_map_document(path, data)
+    return regions

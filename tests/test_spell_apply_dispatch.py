@@ -6,7 +6,8 @@ from unittest.mock import MagicMock
 from natural20.actions.spell_action import SpellAction
 from natural20.event_manager import EventManager
 from natural20.session import Session
-from natural20.spell.wizard_spells import FlySpell, UtilityWizardSpell
+from natural20.spell.fly_spell import FlySpell
+from natural20.spell.wizard_spells import UtilityWizardSpell
 
 
 class TestSpellApplyDispatch(unittest.TestCase):
@@ -28,7 +29,7 @@ class TestSpellApplyDispatch(unittest.TestCase):
         spell_props = self.session.load_spell('fly')
         fly = FlySpell(self.session, self.caster, 'FlySpell', spell_props)
         item = {
-            'type': 'wizard_spell_effect',
+            'type': 'fly_spell',
             'source': self.caster,
             'target': self.caster,
             'effect': fly,
@@ -36,7 +37,7 @@ class TestSpellApplyDispatch(unittest.TestCase):
         }
         SpellAction.apply(self.battle, item, self.session)
         self.assertEqual(len(self.logged), 1)
-        self.assertIs(self.logged[0]['spell'], fly)
+        self.assertIs(self.logged[0]['spell'], spell_props)
 
     def test_utility_wizard_spell_apply_ignores_wrong_type(self):
         spell_props = self.session.load_spell('fly')

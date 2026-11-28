@@ -164,6 +164,12 @@ def revert(target, *, battle=None, reason=None, end_spell=True):
         _npc_revert(target)
     if STATUS in target.statuses:
         target.statuses.remove(STATUS)
+    # A beast form with wings that reverts while hovering has nothing holding
+    # it up any more: the creature falls from its altitude (docs/ELEVATION.md).
+    try:
+        target.check_airborne(battle=battle)
+    except Exception:
+        pass
     target.session.event_manager.received_event({
         'source': target,
         'event': 'polymorph_end',

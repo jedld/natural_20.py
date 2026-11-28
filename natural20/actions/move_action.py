@@ -92,6 +92,12 @@ class MoveAction(Action):
         # the cost is paid from the legendary action pool, not movement.
         self.legendary_cost = 1
         self.ignore_opportunity_attacks = False
+        # Hover altitude (flying creatures): absolute altitude in feet above
+        # the destination square's floor to hover at when the move ends.
+        # The vertical leg costs 1 foot of movement per foot up/down and is
+        # charged from whatever movement the horizontal path leaves over
+        # (natural20/utils/elevation.hover_altitude).
+        self.target_altitude_ft = None
 
     def to_dict(self):
         hash = super().to_dict()
@@ -104,6 +110,7 @@ class MoveAction(Action):
         hash['legendary_action'] = self.legendary_action
         hash['legendary_cost'] = self.legendary_cost
         hash['ignore_opportunity_attacks'] = self.ignore_opportunity_attacks
+        hash['target_altitude_ft'] = self.target_altitude_ft
         return hash
     
     @staticmethod
@@ -118,6 +125,7 @@ class MoveAction(Action):
         action.legendary_action = hash.get('legendary_action', False)
         action.legendary_cost = hash.get('legendary_cost', 1)
         action.ignore_opportunity_attacks = hash.get('ignore_opportunity_attacks', False)
+        action.target_altitude_ft = hash.get('target_altitude_ft')
         return action
 
     def __str__(self):
@@ -136,6 +144,7 @@ class MoveAction(Action):
         action.legendary_action = self.legendary_action
         action.legendary_cost = self.legendary_cost
         action.ignore_opportunity_attacks = self.ignore_opportunity_attacks
+        action.target_altitude_ft = self.target_altitude_ft
         return action
 
     @staticmethod
@@ -216,6 +225,30 @@ class MoveAction(Action):
             movement_budget = (self.source.speed // 5)
         else:
             movement_budget = (self.source.available_movement(battle) // 5)
+
+        # Hover altitude: a flyer may end the move hovering at an absolute
+        # altitude (feet above the destination floor). The vertical leg
+        # costs 1 foot of movement per foot up/down; reserve it from the
+        # same movement budget, clamping the climb when it cannot be paid
+        # in full (the path keeps its share first).
+        hover_target = None
+        if self.target_altitude_ft is not None and self.source.is_flying():
+            try:
+                hover_target = max(0.0, float(self.target_altitude_ft))
+            except (TypeError, ValueError):
+                hover_target = None
+            if hover_target is not None:
+                current_alt = float(getattr(self.source, 'altitude_ft', 0.0) or 0.0)
+                feet_per_grid = getattr(map, 'feet_per_grid', 5) or 5
+                vertical_ft = abs(hover_target - current_alt)
+                if battle is not None and vertical_ft > 0:
+                    vertical_grids = vertical_ft / feet_per_grid
+                    if vertical_grids > movement_budget:
+                        vertical_grids = movement_budget
+                        vertical_ft = vertical_grids * feet_per_grid
+                        hover_target = current_alt + (
+                            vertical_ft if hover_target > current_alt else -vertical_ft)
+                    movement_budget = max(0, movement_budget - vertical_grids)
 
         movement = compute_actual_moves(self.source, current_moves, map, battle, movement_budget, manual_jump=jumps)
         actual_moves = movement.movement
@@ -356,7 +389,13 @@ class MoveAction(Action):
                 'type': 'move',
                 'path': movement.movement,
                 'move_cost': movement_cost,
-                'position': movement.movement[-1]
+                'position': movement.movement[-1],
+                # Cliff faces walked over during this segment (not jumped):
+                # each entry is a [from_square, to_square, drop_ft] triplet.
+                'elevation_falls': self.elevation_fall_steps(map, movement),
+                # Hover altitude to hold when the move ends (flyers only):
+                # absolute feet above the destination square's floor.
+                'target_altitude_ft': hover_target,
             })
 
             for effect in grapple_effects:
@@ -396,6 +435,27 @@ class MoveAction(Action):
                 for effect in segment_effects[index]:
                     self.result.append(effect)
         return self
+
+    def elevation_fall_steps(self, map, movement):
+        """Walked (not jumped) steps over cliff faces marked ``falls: true``.
+
+        Returns ``[from_square, to_square, drop_ft]`` triplets. A jump down a
+        ledge is a controlled descent; only plain walking steps fall.
+        """
+        if not getattr(map, 'has_elevation', lambda: False)():
+            return []
+        path = movement.movement or []
+        jump_squares = set(tuple(s) for s in (movement.jump_locations or []))
+        falls = []
+        prev = None
+        for step in path:
+            step_t = tuple(step)
+            if prev is not None and step_t not in jump_squares:
+                drop = map.elevation_step_fall_ft(prev, step_t)
+                if drop > 0:
+                    falls.append([list(prev), list(step_t), drop])
+            prev = step_t
+        return falls
 
     def check_opportunity_attacks(self, entity, move_list, battle, grappled=False):
         if battle:
@@ -568,6 +628,16 @@ class MoveAction(Action):
                         state['movement_used_ft'] = (
                             state.get('movement_used_ft', 0) + steps * feet)
 
+                    # Walking off a cliff face (``falls: true`` edge): fall
+                    # damage and prone (jumps are controlled descents).
+                    for fall in (item.get('elevation_falls') or []):
+                        from natural20.utils.elevation_falls import apply_step_fall
+                        apply_step_fall(
+                            item['source'], item['map'],
+                            tuple(fall[0]), tuple(fall[1]),
+                            battle=battle, session=session,
+                        )
+
                     if item.get('as_legendary_action'):
                         if battle and item.get('legendary_cost'):
                             battle.consume(item['source'], 'legendary_actions', item['legendary_cost'])
@@ -577,6 +647,23 @@ class MoveAction(Action):
                         battle.entity_state_for(item['source'])['action'] -= 1
                     elif battle:
                         battle.entity_state_for(item['source'])['movement'] -= item['move_cost'] * battle.map_for(item['source']).feet_per_grid
+
+                    # Hover altitude: settle the flyer at the requested
+                    # altitude now that the horizontal movement is charged;
+                    # the vertical leg pays from the movement left over.
+                    hover_to = item.get('target_altitude_ft')
+                    if hover_to is not None:
+                        from natural20.utils import elevation as elevation_rules
+                        _state = (battle.entity_state_for(item['source'])
+                                  if battle is not None else None)
+                        _remaining = _state.get('movement') if _state is not None else None
+                        new_alt, alt_cost_ft = elevation_rules.hover_altitude(
+                            item['source'], hover_to, _remaining)
+                        item['source'].altitude_ft = new_alt
+                        if _state is not None and alt_cost_ft:
+                            _state['movement'] = (_state.get('movement') or 0) - alt_cost_ft
+                        item['altitude_ft'] = new_alt
+                        item['altitude_cost_ft'] = alt_cost_ft
 
                     battle_map = item.get('map', None)
                     if battle_map is None:
@@ -593,6 +680,7 @@ class MoveAction(Action):
                         'as_bonus': item['as_bonus_action'],
                         'as_legendary_action': bool(item.get('as_legendary_action')),
                         'dragged_by': item.get('dragged_by'),
+                        'altitude_ft': item.get('altitude_ft'),
                     })
             finally:
                 item['map']._lava_move_step_dispatch = _hazard_guard

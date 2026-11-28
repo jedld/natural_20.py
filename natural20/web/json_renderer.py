@@ -549,6 +549,14 @@ class JsonRenderer:
                         'peek_through': peek_through,
                         'stack_opening': stack_opening,
                     }
+                    # Terrain elevation (feet from baseline, may be negative
+                    # for pits) + 8-bit edge masks for 2D contour rendering.
+                    if self.map.has_elevation():
+                        shared_attributes['elevation_ft'] = self.map.elevation_ft_at(x, y)
+                        shared_attributes['elevation_edges'] = self.map.elevation_edge_lines(x, y)
+                        shared_attributes['cliff_edges'] = self.map.elevation_cliff_edges(x, y)
+                        if self.map.elevation_is_ramp(x, y):
+                            shared_attributes['ramp'] = True
                     if stack is not None:
                         shared_attributes['world_x'] = wx
                         shared_attributes['world_y'] = wy
@@ -702,10 +710,10 @@ class JsonRenderer:
                                 object_entity.properties.get('stinking_cloud_seed')
                                 if is_stinking_cloud_gas else None
                             )
-                            object_info['sleet_storm_marker'] = bool(object_entity.properties.get('sleet_storm'))
-                            object_info['spike_growth_marker'] = bool(object_entity.properties.get('spike_growth'))
-                            object_info['lava_marker'] = bool(object_entity.properties.get('lava'))
-                            object_info['wall_of_thorns_marker'] = bool(object_entity.properties.get('wall_of_thorns'))
+                            object_info['sleet_storm_marker'] = bool(object_entity.properties.get('sleet_storm')) and self.map.terrain_overlay_enabled('sleet_storm')
+                            object_info['spike_growth_marker'] = bool(object_entity.properties.get('spike_growth')) and self.map.terrain_overlay_enabled('spike_growth')
+                            object_info['lava_marker'] = bool(object_entity.properties.get('lava')) and self.map.terrain_overlay_enabled('lava')
+                            object_info['wall_of_thorns_marker'] = bool(object_entity.properties.get('wall_of_thorns')) and self.map.terrain_overlay_enabled('wall_of_thorns')
                             object_info['silence_marker'] = bool(object_entity.properties.get('silenced'))
                             object_info['flaming_sphere_marker'] = bool(object_entity.properties.get('flaming_sphere'))
                             object_info['bonfire_marker'] = bool(object_entity.properties.get('bonfire'))
@@ -868,6 +876,11 @@ class JsonRenderer:
                                 'prone': entity.prone(),
                                 'dead': entity.dead(),
                                 'unconscious': entity.unconscious(),
+                                # Hover state (docs/ELEVATION.md): flyers
+                                # render a badge/3D lift at altitude_ft above
+                                # their square's floor.
+                                'flying': bool(entity.is_flying()),
+                                'altitude_ft': float(getattr(entity, 'altitude_ft', 0.0) or 0.0),
                                 'effects' : list(dict.fromkeys(
                                     str(effect['effect']) for effect in entity.current_effects())),
                                 'creature_auras': creature_auras(

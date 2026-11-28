@@ -1490,6 +1490,15 @@ class Entity(EntityStateEvaluator, Notable):
                     logger.exception('death burst failed for %s', getattr(self, 'name', self))
             from natural20.utils.summons import vanish_on_death
             vanish_on_death(self, battle)
+            # A flying creature that dies in mid-air: its body comes down
+            # (no falling damage for the dead, it just lands).
+            if self.flying and self.is_airborne():
+                try:
+                    from natural20.utils.elevation_falls import drop_from_above
+                    drop_from_above(self, battle=battle, session=self.session,
+                                    cause='dies in mid-air and drops')
+                except Exception:
+                    pass
             self.do_prone()
 
             if 'stable' in self.statuses:
@@ -1687,6 +1696,12 @@ class Entity(EntityStateEvaluator, Notable):
 
             self.do_prone()
             self.statuses.append('unconscious')
+            # PHB flying movement: an unconscious flyer is deprived of the
+            # ability to move and falls, unless it hovers or magic holds it up.
+            try:
+                self.check_airborne()
+            except Exception:
+                pass
             # Dropping again starts a new dying state.
             while 'stable' in self.statuses:
                 self.statuses.remove('stable')
@@ -2091,6 +2106,20 @@ class Entity(EntityStateEvaluator, Notable):
 
     def stand(self):
         self.statuses.remove('prone')
+        # An innate flyer that was dropped out of the sky takes to the air
+        # again once it is back on its feet (docs/ELEVATION.md).
+        self.retake_flight_if_possible()
+
+    def retake_flight_if_possible(self):
+        """Restore the flying flag for a creature with a flying speed it can
+        still use. The flag only means "has a flying speed it can use"; a
+        grounded innate flyer (after a fall) gets it back, while a
+        magic-granted flight that ended does not."""
+        if self.flying or getattr(self, '_granted_flight', False):
+            return
+        if (self.fly_speed() or 0) <= 0 or self.incapacitated() or self.prone():
+            return
+        self.fly()
 
     def standing_jump_distance(self):
         if not self.ability_scores.get('str'):
@@ -2272,19 +2301,78 @@ class Entity(EntityStateEvaluator, Notable):
     def is_flying(self):
         if self.flying and getattr(self, '_granted_flight', False) and not self.fly_speed():
             # A temporary fly speed (elixir, spell) ran out: come back down.
+            # PHB flying movement: losing the speed means the creature falls
+            # (docs/ELEVATION.md), so the drop is resolved, not swallowed.
             self._granted_flight = False
-            self.land()
+            self.fall_if_airborne(cause='loses the flight that held them up')
         return bool(self.flying)
-    
+
     def fly(self):
         if self.fly_speed():
             self.flying = True
+
+    def can_hover(self) -> bool:
+        """YAML ``hover: true`` (SRD "fly 60 ft. (hover)"): the creature does
+        not drop out of the air when knocked prone or incapacitated."""
+        from natural20.utils.elevation_falls import can_hover
+        return can_hover(self)
+
+    def is_airborne(self) -> bool:
+        """True while the creature hovers above its square (altitude > 0)."""
+        return float(getattr(self, 'altitude_ft', 0.0) or 0.0) > 0.0
+
+    def fall_if_airborne(self, battle=None, session=None, source=None,
+                         cause: str = 'falls'):
+        """Drop this creature from its hover altitude and resolve the fall.
+
+        Used when the creature can no longer stay up: its granted flight ran
+        out, the Fly / Gaseous Form / Wind Walk spell ended, a polymorph form
+        with wings reverted. Returns feet fallen.
+        """
+        from natural20.utils.elevation_falls import flight_lost_fall
+        return flight_lost_fall(self, battle=battle,
+                                session=session or self.session,
+                                source=source, cause=cause)
+
+    def check_airborne(self, battle=None, source=None):
+        """PHB flying movement: a flying creature that is knocked prone, has
+        its speed reduced to 0 or is otherwise deprived of the ability to move
+        falls, unless it can hover or is held aloft by magic.
+
+        Checked at the top of the creature's turn (and by the prone /
+        unconscious paths) so sleep, stun, paralysis, a zero flying speed or a
+        reverted beast form drop a flyer in the same round they hit it.
+        Returns feet fallen.
+        """
+        if not self.flying or not self.is_airborne():
+            return 0.0
+        from natural20.utils.elevation_falls import (flight_lost_fall,
+                                                     incapacitated_fall)
+        if (self.fly_speed() or 0) <= 0:
+            return flight_lost_fall(self, battle=battle, session=self.session,
+                                    source=source, cause='can no longer fly and falls')
+        if self.incapacitated() or self.prone() or (self.speed() or 0) <= 0:
+            # PHB: knocked prone, speed reduced to 0 (restrained), or otherwise
+            # deprived of the ability to move.
+            return incapacitated_fall(
+                self, battle=battle, session=self.session, source=source,
+                cause='is taken out of the fight in mid-air and falls')
+        return 0.0
 
     def fly_speed(self):
         """Flying speed: YAML ``speed_fly`` raised by ``fly_speed`` effects (elixirs, spells)."""
         base = self.properties.get('speed_fly') or 0
         if self.has_effect('fly_speed'):
             base = self.eval_effect('fly_speed', {'stacked': True, 'value': base}) or base
+        return base
+
+    def climb_speed(self):
+        """Climbing speed: YAML ``speed_climb`` (PHB: climbing normally costs
+        1 extra foot per foot climbed; a climb speed uses that speed
+        instead). Raised by ``climb_speed`` effects."""
+        base = self.properties.get('speed_climb') or 0
+        if self.has_effect('climb_speed'):
+            base = self.eval_effect('climb_speed', {'stacked': True, 'value': base}) or base
         return base
 
     def land(self):
@@ -2300,6 +2388,14 @@ class Entity(EntityStateEvaluator, Notable):
         floor = getattr(m, 'stack_floor', None)
         if floor is not None:
             return float(floor.elevation_ft)
+        # Per-square terrain elevation on a plain (non-stack) map.
+        if getattr(m, 'has_elevation', lambda: False)():
+            try:
+                pos = m.entity_or_object_pos(self)
+            except Exception:
+                pos = None
+            if pos is not None:
+                return m.elevation_ft_at(pos[0], pos[1])
         return 0.0
 
     def elevation_ft(self, battle_map=None):
@@ -2777,6 +2873,16 @@ class Entity(EntityStateEvaluator, Notable):
         except Exception:
             pass
         self._cleanup_effects()
+        # An innate flyer that was knocked out of the sky is airborne again on
+        # its own feet; then check whether it can still stay up.
+        self.retake_flight_if_possible()
+        # PHB flying movement: a flyer whose Fly spell expired, whose beast
+        # form ended, or that is asleep / stunned / paralyzed falls at the top
+        # of its turn (docs/ELEVATION.md), before the turn status is logged.
+        try:
+            self.check_airborne(battle=battle)
+        except Exception:
+            pass
         battle.event_manager.received_event({'source': self, 'event': 'turn_status', 'battle': battle})
 
         if not self.has_multiattack():
@@ -3080,6 +3186,18 @@ class Entity(EntityStateEvaluator, Notable):
         if not self.immune_to_condition('prone'):
             if 'prone' not in self.statuses:
                 self.statuses.append('prone')
+            # PHB flying movement: a flyer knocked prone in mid-air falls
+            # unless it can hover or is held aloft by magic (docs/ELEVATION.md).
+            if self.flying and self.is_airborne():
+                battle = None
+                try:
+                    from natural20.utils.combat_comms import battle_for
+                    battle = battle_for(self)
+                except Exception:
+                    battle = None
+                from natural20.utils.elevation_falls import incapacitated_fall
+                incapacitated_fall(self, battle=battle, session=self.session,
+                                   cause='is knocked prone in mid-air and falls')
 
     # Hides the entity in battle with a specified stealth value
     # @param battle [Natural20::Battle]
@@ -3158,6 +3276,26 @@ class Entity(EntityStateEvaluator, Notable):
         self.hidden_stealth = None
 
     # @param map [Natural20::BattleMap]
+    def _push_step_ok(self, map, from_sq, to_sq):
+        """A push step needs an open square.
+
+        Elevation edges: a creature can be shoved / blown **off** a ledge (the
+        fall is resolved by ``elevation_falls.forced_move_fall`` where the push
+        ends), but it cannot be forced **up** a wall it could not climb, so
+        only upward-blocked edges stop the push. See docs/ELEVATION.md.
+        """
+        if not map.placeable(self, to_sq[0], to_sq[1]):
+            return False
+        if getattr(map, 'has_elevation', lambda: False)():
+            try:
+                if map.elevation_blocks_edge(from_sq, to_sq, self):
+                    from natural20.utils import elevation as elevation_rules
+                    return not elevation_rules.forced_move_edge_blocks(
+                        map, from_sq, to_sq, self)
+            except Exception:
+                pass
+        return True
+
     def push_from(self, map, pos_x, pos_y, distance=5):
         x, y = map.entity_or_object_pos(self)
         effective_token_size = self.token_size() - 1
@@ -3217,7 +3355,7 @@ class Entity(EntityStateEvaluator, Notable):
             for step in range(1, abs(ofs_y) + 1):
                 next_x = x
                 next_y = y + step * step_y
-                if map.placeable(self, next_x, next_y):
+                if self._push_step_ok(map, (furthest_x, furthest_y), (next_x, next_y)):
                     furthest_x, furthest_y = next_x, next_y
                 else:
                     break
@@ -3225,7 +3363,7 @@ class Entity(EntityStateEvaluator, Notable):
             for step in range(1, abs(ofs_x) + 1):
                 next_x = x + step * step_x
                 next_y = y
-                if map.placeable(self, next_x, next_y):
+                if self._push_step_ok(map, (furthest_x, furthest_y), (next_x, next_y)):
                     furthest_x, furthest_y = next_x, next_y
                 else:
                     break
@@ -3236,8 +3374,8 @@ class Entity(EntityStateEvaluator, Notable):
                 progress = step / max_steps
                 next_x = x + int(ofs_x * progress)
                 next_y = y + int(ofs_y * progress)
-                
-                if map.placeable(self, next_x, next_y):
+
+                if self._push_step_ok(map, (furthest_x, furthest_y), (next_x, next_y)):
                     furthest_x, furthest_y = next_x, next_y
                 else:
                     break
@@ -5244,6 +5382,10 @@ class Entity(EntityStateEvaluator, Notable):
             'activated' : self.activated,
             'help_actions': self.help_actions,
             'helping_with': list(self.helping_with),
+            # Hover state for flyers (docs/ELEVATION.md): the flying flag
+            # plus altitude in feet above the current square's floor.
+            'flying': bool(self.flying),
+            'altitude_ft': float(getattr(self, 'altitude_ft', 0.0) or 0.0),
             'resources': {name: pool.to_dict() for name, pool in (getattr(self, 'resources', None) or {}).items()},
             **mastery_state_to_dict(self),
         }

@@ -156,7 +156,9 @@ class ThunderwaveSpell(DamageScalingMixin, SaveForHalfMixin, Spell):
                     distance=item.get('distance', 10))
             if push_to:
                 # Move the target
-                item['map'].move_to(item['target'], *push_to, battle)
+                item['map'].forced_move_to(item['target'], push_to[0], push_to[1], battle,
+                                           source=item.get('source'),
+                                           cause='is thrown by the thunderwave')
                 if evt_mgr:
                     evt_mgr.received_event({
                     'event': 'thunderwave_push',

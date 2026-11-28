@@ -103,7 +103,8 @@ class PushCreatureSpell(Spell):
         session = session or (battle.session if battle is not None else source.session)
         push_to = item.get('push_to')
         if push_to and item.get('map') is not None:
-            item['map'].move_to(target, *push_to, battle)
+            item['map'].forced_move_to(target, push_to[0], push_to[1], battle,
+                                       source=source, cause='is blasted by the gust')
         session.event_manager.received_event({
             'event': 'push_creature', 'source': source, 'target': target,
             'spell': (item.get('spell') or {}).get('name'),
