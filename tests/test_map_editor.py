@@ -4,11 +4,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 import yaml
 
 from natural20.map_editor import (
     apply_terrain_placement_to_live_map,
     build_edit_overlay,
+    clear_elevation_tile_overrides,
+    create_elevation_region,
+    delete_elevation_region,
+    elevation_edit_state,
+    load_map_document,
     move_map_item,
     place_map_terrain,
     place_npc_in_map,
@@ -16,6 +22,8 @@ from natural20.map_editor import (
     remove_map_item,
     resolve_map_yaml_path,
     save_map_document,
+    set_elevation_tile_overrides,
+    update_elevation_region,
 )
 
 
@@ -1605,3 +1613,123 @@ def test_resolve_map_yaml_path_uses_starting_map_for_legacy_index(tmp_path: Path
     path = resolve_map_yaml_path(_Session(), "index")
     assert path.resolve() == tavern.resolve()
 
+
+
+# ---------------------------------------------------------------------------
+# Elevation authoring helpers (edit mode): group regions + tile overrides
+# ---------------------------------------------------------------------------
+
+YARD_YAML = """name: Yard
+map:
+  size: [6, 6]
+  base:
+    - "......"
+    - "......"
+    - "......"
+    - "......"
+    - "......"
+    - "......"
+  elevation_regions:
+    - {shape: rect, x: 0, y: 0, width: 4, height: 4, elevation: 10}
+  elevation_overrides:
+    - {x: 1, y: 1, elevation: 0}
+"""
+
+
+def _campaign_session(tmp_path: Path, yaml_text: str = YARD_YAML):
+    campaign = tmp_path / "demo"
+    maps_dir = campaign / "maps"
+    maps_dir.mkdir(parents=True, exist_ok=True)
+    yard = maps_dir / "yard.yml"
+    yard.write_text(yaml_text, encoding="utf-8")
+
+    class _Session:
+        root_path = str(campaign)
+        game_properties = {"maps": {"yard": "maps/yard"}}
+        maps: dict = {}
+
+    return _Session(), yard
+
+
+def test_elevation_edit_state_reads_each_layer(tmp_path: Path):
+    session, _ = _campaign_session(tmp_path)
+    state = elevation_edit_state(session, "yard")
+    assert state["size"] == [6, 6]
+    assert state["regions"] == [
+        {"shape": "rect", "x": 0, "y": 0, "width": 4, "height": 4, "elevation": 10}
+    ]
+    assert state["overrides"] == [{"x": 1, "y": 1, "elevation": 0}]
+
+
+def test_create_update_delete_elevation_regions(tmp_path: Path):
+    session, yard = _campaign_session(tmp_path)
+
+    created = create_elevation_region(
+        session, "yard",
+        {"shape": "rectangle", "x": 4, "y": 4, "width": 2, "height": 2, "lower": 5},
+    )
+    assert created["index"] == 1
+    assert created["region"] == {
+        "shape": "rect", "x": 4, "y": 4, "width": 2, "height": 2, "lower": 5.0,
+    }
+
+    updated = update_elevation_region(
+        session, "yard", 1,
+        {"shape": "rect", "x": 4, "y": 4, "width": 2, "height": 2, "elevation": -5},
+    )
+    assert updated["region"]["elevation"] == -5.0
+    assert "lower" not in updated["region"]
+
+    regions = delete_elevation_region(session, "yard", 1)
+    assert len(regions) == 1
+
+    document = load_map_document(yard)
+    assert document["map"]["elevation_regions"] == regions
+
+    with pytest.raises(IndexError):
+        delete_elevation_region(session, "yard", 9)
+    with pytest.raises(ValueError):
+        create_elevation_region(session, "yard", {"shape": "blob", "x": 0, "y": 0, "elevation": 1})
+    with pytest.raises(ValueError):
+        create_elevation_region(session, "yard", {"shape": "rect", "x": 0, "y": 0, "width": 1, "height": 1})
+
+
+def test_tile_overrides_set_clear_and_prevail(tmp_path: Path):
+    from natural20.utils.elevation import raw_elevation_grid
+
+    session, yard = _campaign_session(tmp_path)
+
+    overrides = set_elevation_tile_overrides(session, "yard", [[2, 2], {"x": 3, "y": 3}], 25)
+    assert {"x": 2, "y": 2, "elevation": 25.0} in overrides
+    assert {"x": 3, "y": 3, "elevation": 25.0} in overrides
+
+    # Individual tiles prevail over the authored region...
+    grid = raw_elevation_grid(load_map_document(yard)["map"], [6, 6])
+    assert grid[1][1] == 0.0     # authored override
+    assert grid[2][2] == 25.0    # new override inside the 10 ft region
+    assert grid[0][0] == 10.0    # region value stands where nothing overrides
+
+    remaining = clear_elevation_tile_overrides(session, "yard", [[2, 2]])
+    assert all(entry["x"] != 2 for entry in remaining)
+    grid = raw_elevation_grid(load_map_document(yard)["map"], [6, 6])
+    assert grid[2][2] == 10.0    # cleared: back to the group value
+    assert grid[3][3] == 25.0    # the other override stays
+
+    remaining = clear_elevation_tile_overrides(session, "yard", clear_all=True)
+    assert remaining == []
+    assert load_map_document(yard)["map"]["elevation_overrides"] == []
+
+
+def test_build_edit_overlay_exposes_elevation_layers():
+    overlay = build_edit_overlay({
+        "map": {
+            "base": [".."],
+            "elevation_regions": [{"shape": "rect", "x": 0, "y": 0, "width": 1, "height": 1, "elevation": 5}],
+            "elevation_overrides": [{"x": 1, "y": 0, "elevation": -2}],
+        },
+        "legend": {},
+    })
+    assert overlay["elevation"]["regions"] == [
+        {"shape": "rect", "x": 0, "y": 0, "width": 1, "height": 1, "elevation": 5}
+    ]
+    assert overlay["elevation"]["overrides"] == [{"x": 1, "y": 0, "elevation": -2}]

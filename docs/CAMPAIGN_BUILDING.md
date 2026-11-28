@@ -1491,6 +1491,16 @@ at-will spells cost nothing. The NPC's `spell_save_dc` and spell attack bonus
 use `dc` / `attack`. The webapp stat block lists the spells as "At will" /
 "N/day each" with the uses left.
 
+#### Hover
+
+`hover: true` on an NPC (SRD "fly 50 ft. (**hover**)") or on a race block
+means the creature is **not** dropped out of the air when it is knocked
+prone, stunned, paralyzed or otherwise incapacitated in mid-air
+(`elevation_falls.can_hover`, docs/ELEVATION.md → "Falling"). It does not
+save the creature from *losing* its flying speed (a Polymorph revert or a
+dispelled flight still drops it). Bundled SRD examples: `specter`,
+`animated_broom`.
+
 #### Glide
 
 `glide: {fall_reduction_ft: 100}` (or `glide: true`) on an NPC or race
@@ -2755,6 +2765,66 @@ Cover provides AC bonuses and affects targeting:
 | `half` | +2 | Normal |
 | `three_quarter` | +5 | Normal |
 | `total` | — | Cannot be targeted |
+
+### Elevation and Depression (cliffs, pits, ramps)
+
+Each map square has a surface elevation in **feet** relative to the map
+baseline. Author it with an `elevation` grid under `map:` (rows formatted
+like `map.base`, one number per square; `0` is baseline and negative values
+are pits/trenches):
+
+```yaml
+map:
+  base:
+    - ....R....
+    - ..........
+    - ..........
+  elevation:
+    - 0 0 0 0 0 6 6 6 6 6
+    - 0 0 0 0 0 6 6 6 6 6
+    - -10 -10 0 0 0 0 0 0 0 0
+legend:
+  R: {name: Ramp, type: ramp}
+```
+
+To avoid writing a number per square, `elevation_regions` paints whole
+groups at once (applied after the grid, in order; later entries win):
+
+```yaml
+map:
+  elevation_regions:
+    - {shape: rect, x: 15, y: 10, width: 4, height: 4, elevation: -5}
+    - {shape: circle, cx: 8, cy: 8, radius: 3, raise: 10}
+    - {shape: polygon, points: [[0,0],[10,0],[10,6]], elevation: 6}
+```
+
+`shape` is `rect` (`x`/`y`/`width`/`height`), `circle` (`cx`/`cy`/`radius`,
+cells included by center) or `polygon` (`points` in cell-corner coordinates,
+non-convex outlines work). Value is `elevation: <ft>` (absolute) or
+`raise:` / `lower: <ft>` (delta on the current cell value). The shapes are
+baked into the per-square grid at load, so rules and rendering are unchanged.
+
+Optional knobs: `elevation_step_ft` (size of a free step, default 2),
+`elevation_max_climb_ft` (steeper = sheer wall, default 15),
+`elevation_block_los` and `elevation_light_height_ft` (default 3). The older
+`*_m` keys still parse and are converted to feet.
+
+Object/legend properties: `elevation: <feet>` (raises that square),
+`ramp: true` / `stairs: true` (bundled `ramp` / `stairs` object types),
+`climbable: false` (smooth face, cannot be climbed), `falls: true`
+(stepping down this edge is a fall: 1d6 per 10 ft + prone).
+
+5e movement rules apply automatically: bigger-than-a-step differences are
+climbing (double cost + 1 extra foot per foot climbed, or your `speed_climb`),
+sheer differences block walking and pushes, ledges up to 5 ft can be jumped,
+flying ignores elevation, and vertical distance counts on the grid for
+ranges. High ground also blocks line of sight and light over the ray.
+2D shows contour lines, cliff edges, height badges and climb hints on the
+movement indicator; the 3D client extrudes the terrain (the map texture
+follows the surface) and slopes ramps.
+
+Full rules, payload contract and rendering details: **docs/ELEVATION.md**.
+Tests: `tests/test_elevation.py`.
 
 ---
 

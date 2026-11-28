@@ -332,7 +332,9 @@ class AttackAction(Action):
                                 except Exception:
                                     still_on_map = False
                                 if still_on_map:
-                                    battle_map.move_to(target, *dest, battle)
+                                    battle_map.forced_move_to(
+                                        target, dest[0], dest[1], battle,
+                                        source=source, cause='is pushed')
             session.event_manager.received_event({
                 'event': 'weapon_mastery',
                 'mastery': 'push',
@@ -550,7 +552,8 @@ class AttackAction(Action):
                 push_to = target.push_from(battle_map, pos[0], pos[1],
                                            distance=int(cfg['push_ft']))
                 if push_to and tuple(push_to) != tuple(battle_map.position_of(target)):
-                    battle_map.move_to(target, push_to[0], push_to[1], battle)
+                    battle_map.forced_move_to(target, push_to[0], push_to[1], battle,
+                                              source=source, cause='is knocked back')
         if cfg.get('prone', True) and not target.immune_to_condition('prone'):
             target.do_prone()
         session.event_manager.received_event(event)

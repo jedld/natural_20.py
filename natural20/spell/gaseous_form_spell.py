@@ -92,7 +92,14 @@ class GaseousFormEffect:
             target.statuses.remove('gaseous_form')
         if self.granted_flight and hasattr(target, 'fly_speed') and not target.fly_speed():
             target._granted_flight = False
-            target.land()
+            # The mist form's only movement was a 10 ft flying speed: when the
+            # spell ends the creature is still aloft and falls (SRD Fly /
+            # Wind Walk wording). docs/ELEVATION.md.
+            if hasattr(target, 'fall_if_airborne'):
+                target.fall_if_airborne(session=target.session,
+                                        cause='the mist form ends and falls')
+            else:
+                target.land()
 
 
 class GaseousFormSpell(Spell):

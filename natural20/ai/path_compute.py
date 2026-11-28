@@ -626,6 +626,9 @@ class PathCompute:
         if self.entity.prone():
             cost += 1
         if src:
+            # Elevation: extra movement for climbing between squares.
+            if hasattr(self.map, 'elevation_climb_cost_grids'):
+                cost += self.map.elevation_climb_cost_grids(src, (x, y), self.entity)
             # if diagonal add 0.5 to the cost
             if (src[0] != x and src[1] != y):
                 cost += 0.1

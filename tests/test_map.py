@@ -31,6 +31,24 @@ class TestMap(unittest.TestCase):
             battle_map = Map(session, None, name='stretch_val', properties=props)
             self.assertIs(battle_map.background_stretch(), expected, msg=repr(raw))
 
+    def test_terrain_overlays_toggle_disables_painted_markers_per_map(self):
+        session = Session(root_path='tests/fixtures')
+        base_props = {'name': 'Ov', 'map': {'size': [2, 2], 'base': ['..', '..']}}
+
+        default_map = Map(session, None, name='ov_default', properties=dict(base_props))
+        self.assertTrue(default_map.terrain_overlay_enabled('lava'))
+
+        off = dict(base_props)
+        off['terrain_overlays'] = {'lava': False}
+        m = Map(session, None, name='ov_off', properties=off)
+        self.assertFalse(m.terrain_overlay_enabled('lava'))
+        # other overlays stay on unless disabled individually
+        self.assertTrue(m.terrain_overlay_enabled('spike_growth'))
+
+        str_off = dict(base_props)
+        str_off['terrain_overlays'] = {'lava': 'off'}
+        self.assertFalse(Map(session, None, name='ov_str', properties=str_off).terrain_overlay_enabled('lava'))
+
     def test_grid_legend_tokens_spawn_npc_and_item_object(self):
         session = Session(root_path='tests/fixtures')
         battle_map = Map(session, None, name='npc_grid', properties={

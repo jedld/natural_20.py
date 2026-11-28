@@ -1483,6 +1483,7 @@ fly:
   name: Fly
   range: 5
   status: flying
+  fly_speed: 60
   school: transmutation
   concentration: true
   type: buff

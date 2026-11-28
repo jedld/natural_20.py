@@ -155,7 +155,8 @@ class EldritchBlastSpell(AttackSpell):
             return None
         if push_to is None or tuple(push_to) == tuple(battle_map.position_of(target)):
             return None
-        battle_map.move_to(target, *push_to, battle)
+        battle_map.forced_move_to(target, push_to[0], push_to[1], battle,
+                                  source=source, cause='is repelled')
         session.event_manager.received_event({
             'event': 'forced_push', 'source': source, 'target': target,
             'distance': int(item['distance']), 'position': list(push_to),

@@ -159,6 +159,7 @@ def _build_spell_class_registry():
     from natural20.spell.wall_of_thorns_spell import WallOfThornsSpell
     from natural20.spell.regenerate_spell import RegenerateSpell
     from natural20.spell.wind_walk_spell import WindWalkSpell
+    from natural20.spell.fly_spell import FlySpell
     from natural20.spell.frostbite_spell import FrostbiteSpell
     from natural20.spell.create_bonfire_spell import CreateBonfireSpell
     from natural20.spell.healing_spirit_spell import HealingSpiritSpell
@@ -184,7 +185,6 @@ def _build_spell_class_registry():
         CounterspellSpell,
         DisintegrateSpell,
         DispelMagicSpell,
-        FlySpell,
         FireballSpell,
         GustOfWindSpell,
         KnockSpell,

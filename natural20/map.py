@@ -28,6 +28,7 @@ from natural20.uid_containers import EntitiesUIDMap, ObjectsGrid, TokensGrid
 from natural20.weapons import compute_max_weapon_range
 from natural20.utils.list_utils import remove_duplicates, bresenham_line_of_sight
 from natural20.utils.movement import Movement, compute_actual_moves
+from natural20.utils import elevation as elevation_rules
 from copy import deepcopy
 from typing import List, Tuple, Set
 import math
@@ -97,6 +98,23 @@ class Map(SerializableObject):
         self.map_stack = None
         self.stack_floor = None
         self.legend = self.properties.get('legend', {})
+        # Per-square terrain elevation in feet (0 = baseline, negative =
+        # pits/depressions). See natural20/utils/elevation.py and
+        # docs/ELEVATION.md. Legacy ``*_m`` map keys are still accepted and
+        # converted to feet (see ``legacy_feet``).
+        map_block = self.properties.get('map', {}) or {}
+        self.raw_elevation = elevation_rules.raw_elevation_grid(map_block, self.size)
+        self.elevation_ft = elevation_rules.elevation_grid_ft(self.raw_elevation)
+        self.elevation_step_ft = elevation_rules.legacy_feet(
+            map_block, 'elevation_step_ft', 'elevation_step_m',
+            elevation_rules.DEFAULT_STEP_FT)
+        self.elevation_max_climb_ft = elevation_rules.legacy_feet(
+            map_block, 'elevation_max_climb_ft', 'elevation_max_climb_m',
+            elevation_rules.DEFAULT_MAX_CLIMB_FT)
+        self.elevation_block_los = map_block.get('elevation_block_los', True)
+        # Assumed height of a light source above its square's surface.
+        self.elevation_light_height_ft = elevation_rules.legacy_feet(
+            map_block, 'elevation_light_height_ft', 'elevation_light_height_m', 3.0)
         self.linked_maps = {}
         self.image_offset_px = self.properties.get('image_offset_px', [0, 0])
 
@@ -228,6 +246,25 @@ class Map(SerializableObject):
         value = self.properties.get('background_stretch', False)
         if isinstance(value, str):
             return value.strip().lower() in ('1', 'true', 'yes', 'on')
+        return bool(value)
+
+    def terrain_overlay_enabled(self, marker: str) -> bool:
+        """Per-map toggle for the 2D painted terrain overlays (lava glow
+        tiles, spike growth, sleet storm...). Maps whose background art
+        already depicts the terrain can hide the engine-drawn overlay.
+
+        YAML at the top of the map file::
+
+            terrain_overlays:
+              lava: false
+              spike_growth: false
+        """
+        cfg = self.properties.get('terrain_overlays')
+        if not isinstance(cfg, dict):
+            return True
+        value = cfg.get(marker, True)
+        if isinstance(value, str):
+            return value.strip().lower() not in ('0', 'false', 'no', 'off')
         return bool(value)
 
     def background_image_for_time_of_day(self, state) -> str | None:
@@ -970,6 +1007,38 @@ class Map(SerializableObject):
             return True
         return False
 
+    def forced_move_to(self, entity, pos_x, pos_y, battle=None, source=None,
+                       cause: str = 'is shoved'):
+        """Move ``entity`` as **forced** movement (shove, Thunderwave, Repelling
+        Blast, a charge) and resolve any fall it causes.
+
+        Forced movement ignores nothing else here, but a creature driven off a
+        ledge falls: 1d6 bludgeoning per 10 ft, landing prone
+        (``natural20/utils/elevation_falls.py``, docs/ELEVATION.md).
+        """
+        from_sq = None
+        try:
+            from_sq = self.entity_or_object_pos(entity)
+            from_sq = (int(from_sq[0]), int(from_sq[1])) if from_sq else None
+        except Exception:
+            from_sq = None
+        moved = self.move_to(entity, pos_x, pos_y, battle)
+        if not moved:
+            return moved
+        # A stack transition (shaft / trapdoor / descent edge) moved the
+        # creature to another map: its floor heights are not comparable, and
+        # that path resolves its own falls.
+        try:
+            if entity not in self.entities:
+                return moved
+        except Exception:
+            return moved
+        from natural20.utils.elevation_falls import forced_move_fall
+        forced_move_fall(self, entity, from_sq, (int(pos_x), int(pos_y)),
+                         battle=battle, session=self.session, source=source,
+                         cause=cause)
+        return moved
+
     def place_at_spawn_point(self, position, entity, token=None, battle=None):
         if str(position) not in self.spawn_points:
             raise Exception(f"unknown spawn position {position}. should be any of {','.join(self.spawn_points.keys())}")
@@ -1321,6 +1390,53 @@ class Map(SerializableObject):
 
         return targets
 
+    # ---------------------------------------------------------------
+    # Terrain elevation (see natural20/utils/elevation.py)
+    # ---------------------------------------------------------------
+
+    def has_elevation(self) -> bool:
+        return elevation_rules.map_has_elevation(self)
+
+    def elevation_ft_at(self, pos_x, pos_y) -> float:
+        """Surface elevation of a square in feet (grid + object values)."""
+        return elevation_rules.square_elevation_ft(self, int(pos_x), int(pos_y))
+
+    def elevation_traverse(self, from_sq, to_sq, entity=None) -> str:
+        return elevation_rules.edge_traverse(self, from_sq, to_sq, entity)
+
+    def elevation_climb_cost_grids(self, from_sq, to_sq, entity=None) -> float:
+        climb_speed = getattr(entity, 'climb_speed', lambda: 0)() if entity is not None else 0
+        flying = bool(getattr(entity, 'is_flying', lambda: False)()) if entity is not None else False
+        return elevation_rules.climb_cost_grids(
+            self, from_sq, to_sq, entity, climb_speed=climb_speed, flying=flying)
+
+    def elevation_blocks_edge(self, from_sq, to_sq, entity=None) -> bool:
+        return elevation_rules.elevation_blocks_step(self, from_sq, to_sq, entity)
+
+    def elevation_jumpable_edge(self, entity, from_sq, to_sq) -> bool:
+        return elevation_rules.jumpable_elevation_edge(self, entity, from_sq, to_sq)
+
+    def elevation_falls_edge(self, from_sq, to_sq) -> bool:
+        return elevation_rules.edge_has_falls(self, from_sq, to_sq)
+
+    def elevation_step_fall_ft(self, from_sq, to_sq) -> float:
+        """Feet of uncontrolled fall when voluntarily stepping from
+        ``from_sq`` to ``to_sq`` (a cliff face marked ``falls: true``)."""
+        if not self.elevation_falls_edge(from_sq, to_sq):
+            return 0.0
+        return max(0.0, self.elevation_ft_at(*from_sq) - self.elevation_ft_at(*to_sq))
+
+    def elevation_cliff_edges(self, pos_x, pos_y) -> int:
+        """8-bit ring mask (N,NE,E,SE,S,SW,W,NW) of cliff faces around a square."""
+        return elevation_rules.cliff_edges_mask(self, int(pos_x), int(pos_y))
+
+    def elevation_edge_lines(self, pos_x, pos_y) -> int:
+        """8-bit ring mask of any step+ elevation boundary around a square."""
+        return elevation_rules.elevation_edges_mask(self, int(pos_x), int(pos_y))
+
+    def elevation_is_ramp(self, pos_x, pos_y) -> bool:
+        return elevation_rules.square_is_ramped(self, int(pos_x), int(pos_y))
+
     def extra_terrain_cost(self, pos_x, pos_y):
         """Squares beyond the difficult-terrain doubling (object ``movement_cost`` > 2,
         e.g. Plant Growth's 4 ft per 1 ft)."""
@@ -1460,6 +1576,11 @@ class Map(SerializableObject):
             # and the entity is not currently flying.
             if self.object_at(r_x, r_y) and self.object_at(r_x, r_y).jump_required() and not entity.is_flying():
                 return True
+        # A too-steep elevation edge (cliff face / pit wall) is crossable by
+        # jumping when the ledge is low enough (PHB long jump height limit).
+        origin = self.entity_or_object_pos(entity)
+        if origin is not None and self.elevation_jumpable_edge(entity, origin, (pos_x, pos_y)):
+            return True
         return False
     
     # Get entity at map location
@@ -1831,6 +1952,18 @@ class Map(SerializableObject):
             }
         })
 
+    def _sight_height_above_surface(self, entity) -> float:
+        """Eye height above the entity's square SURFACE (elevation handled
+        separately by the terrain ray), for elevation LOS occlusion.
+        ``eye_height_ft`` already accounts for size and prone posture."""
+        try:
+            eye = float(entity.eye_height_ft())
+        except Exception:
+            eye = 3.0
+        if getattr(entity, 'flying', False):
+            eye += float(getattr(entity, 'altitude_ft', 0.0) or 0.0)
+        return eye
+
     def can_see_square(self, entity, pos2: tuple, allow_dark_vision=True, force_dark_vision=False, inclusive=None):
         has_line_of_sight = False
         max_illumination = 0.0
@@ -1849,7 +1982,12 @@ class Map(SerializableObject):
             if inclusive is None:
                 inclusive = not self.session.render_for_text
 
-            if self.line_of_sight(pos1_x, pos1_y, pos2_x, pos2_y, inclusive=inclusive) is None:
+            # Elevation occlusion: sight ray from this creature's eye above
+            # its own square's surface.
+            sight_heights = (self._sight_height_above_surface(entity), None)
+
+            if self.line_of_sight(pos1_x, pos1_y, pos2_x, pos2_y, inclusive=inclusive,
+                                  sight_heights=sight_heights) is None:
                 # Obstacle-in-the-target-square peek: objects that opt in via
                 # the ``see_own_square`` property (Wall of Thorns and similar
                 # visible barriers) can be *seen* in their own square, you
@@ -1859,7 +1997,7 @@ class Map(SerializableObject):
                 if inclusive or not self._object_opaque_at(pos2_x, pos2_y):
                     continue
                 if self.line_of_sight(pos1_x, pos1_y, pos2_x, pos2_y,
-                                      inclusive=False) is None:
+                                      inclusive=False, sight_heights=sight_heights) is None:
                     continue
 
             location_illumination = self.light_at(pos2_x, pos2_y)
@@ -2066,10 +2204,13 @@ class Map(SerializableObject):
                 if pos2_x >= self.size[0] or pos2_x < 0 or pos2_y >= self.size[1] or pos2_y < 0:
                     # print(f"pos2_x {pos2_x} pos2_y {pos2_y} size {self.size}")
                     continue
+                entity_sight_heights = (self._sight_height_above_surface(entity),
+                                        self._sight_height_above_surface(entity2))
                 line_of_sight_info = self.line_of_sight(pos1_x, pos1_y, pos2_x, pos2_y, distance=distance, \
                                                         inclusive=True, heavy_cover=heavy_cover,
                                                         creature_size_min=creature_size_min,
-                                                        occupant=entity2)
+                                                        occupant=entity2,
+                                                        sight_heights=entity_sight_heights)
                 if line_of_sight_info is None:
                     # print(f"no line of sight from {pos1_x},{pos1_y} to {pos2_x},{pos2_y} {distance}")
                     # Obstacle-in-the-target-square peek (see can_see_square):
@@ -2083,7 +2224,7 @@ class Map(SerializableObject):
                         pos1_x, pos1_y, pos2_x, pos2_y,
                         inclusive=False, heavy_cover=heavy_cover,
                         creature_size_min=creature_size_min,
-                        occupant=entity2)
+                        occupant=entity2, sight_heights=entity_sight_heights)
                     if line_of_sight_info is None:
                         continue
 
@@ -2217,7 +2358,7 @@ class Map(SerializableObject):
             return True
 
     def passable(self, entity, pos_x, pos_y, battle=None, allow_squeeze=True, origin=None, ignore_opposing=False,
-                 incorporeal=False):
+                 incorporeal=False, skip_elevation=False):
         def all_passable_objects(relative_x, relative_y, origin):
             for object in self.objects_at(relative_x, relative_y, reveal_concealed=True):
                 if incorporeal:
@@ -2251,6 +2392,12 @@ class Map(SerializableObject):
 
                 if not all_passable_objects(relative_x, relative_y, origin):
                     return False
+                if origin and not incorporeal:
+                    # Terrain elevation edges (cliffs, pits): a step that is
+                    # too steep to climb or drop blocks the move unless the
+                    # square is a ramp/stairs or the creature is flying.
+                    if self.elevation_blocks_edge(origin, (relative_x, relative_y), entity):
+                        return False
                 if origin:
                     if not all_passable_objects(*origin, origin=(relative_x, relative_y)):
                         return False
@@ -2354,10 +2501,19 @@ class Map(SerializableObject):
     def line_of_sight(self, pos1_x, pos1_y, pos2_x, pos2_y, distance=None, \
                       inclusive=False, heavy_cover=False, entity=False, log_path=False,\
                       passability_mode=False,\
-                        creature_size_min=None, occupant=None):
+                        creature_size_min=None, occupant=None, sight_heights=None):
         squares = self.squares_in_path(pos1_x, pos1_y, pos2_x, pos2_y, inclusive=inclusive)
         squares_results = []
         prev_square = [pos1_x, pos1_y]
+        # Precise eye/light heights above each square's surface for elevation
+        # occlusion (e.g. (creature.eye_height_ft(), target.eye_height_ft())).
+        sight_from_height_ft, sight_to_height_ft = (sight_heights or (None, None))
+        elevation_blocks_los = bool(
+            self.elevation_block_los and self.has_elevation()
+            and elevation_rules.terrain_blocks_ray(
+                self, pos1_x, pos1_y, pos2_x, pos2_y, squares=squares,
+                from_height_ft=sight_from_height_ft,
+                to_height_ft=sight_to_height_ft))
         try:
             from natural20.spell.objects.tiny_hut import force_dome_blocks_outside_vision
         except Exception:
@@ -2378,6 +2534,11 @@ class Map(SerializableObject):
                         return None
             else:
                 if self.opaque(*s, origin=prev_square) or self.opaque(*prev_square, origin=s):
+                    return None
+
+                # Elevation: intervening high ground above the sight ray
+                # blocks vision (ridge / pit walls).
+                if elevation_blocks_los:
                     return None
 
                 cover = self.cover_at(*s, origin=prev_square, occupant=occupant)
@@ -2409,6 +2570,13 @@ class Map(SerializableObject):
         squares = self.squares_in_path(pos2_x, pos2_y, pos1_x, pos1_y, inclusive=inclusive)
         min_distance_reached = True
         prev = [pos2_x, pos2_y]
+        # Elevated ground between a light and a square shadows it (a light is
+        # treated as ~3 ft above its surface unless the map says otherwise).
+        if self.elevation_block_los and self.has_elevation() and elevation_rules.terrain_blocks_ray(
+                self, pos2_x, pos2_y, pos1_x, pos1_y, squares=squares,
+                from_height_ft=self.elevation_light_height_ft,
+                to_height_ft=self.elevation_light_height_ft):
+            return [False, False]
         for index, s in enumerate(squares):
             if min_distance and index > min_distance:
                 min_distance_reached = False
@@ -2663,16 +2831,31 @@ class Map(SerializableObject):
             for ent2_pos in entity_2_sq:
                 pos1_x, pos1_y = ent1_pos
                 pos2_x, pos2_y = ent2_pos
-                distances.append(max(abs(pos1_x - pos2_x), abs(pos1_y - pos2_y)))
+                dist = max(abs(pos1_x - pos2_x), abs(pos1_y - pos2_y))
+                # Elevation: on a grid, vertical distance counts the same as
+                # horizontal distance (DMG "vertical movement"), so a target
+                # standing 10 ft above is 2 squares further away.
+                dist = max(dist, self._elevation_distance_grids(ent1_pos, ent2_pos))
+                distances.append(dist)
 
         return min(distances)
+
+    def _elevation_distance_grids(self, pos1, pos2) -> int:
+        if not self.has_elevation():
+            return 0
+        dz_ft = abs(self.elevation_ft_at(*pos1) - self.elevation_ft_at(*pos2))
+        if dz_ft <= 0:
+            return 0
+        return int(math.ceil(dz_ft / float(self.feet_per_grid or 5)))
 
     def distance_to_square(self, entity, pos_x, pos_y):
         entity_squares = self.entity_squares(entity)
         distances = []
         for entity_square in entity_squares:
             pos1_x, pos1_y = entity_square
-            distances.append(max(abs(pos1_x - pos_x), abs(pos1_y - pos_y)))
+            dist = max(abs(pos1_x - pos_x), abs(pos1_y - pos_y))
+            dist = max(dist, self._elevation_distance_grids((pos1_x, pos1_y), (pos_x, pos_y)))
+            distances.append(dist)
         return min(distances)
 
 
@@ -2789,6 +2972,11 @@ class Map(SerializableObject):
         battle_map.base_map = data['base_map']
         battle_map.base_map_1 = data['base_map_1']
         battle_map.base_map_2 = data['base_map_2']
+        # Terrain elevation grid (meters) survives save/load even when the
+        # map properties predate it.
+        if 'raw_elevation' in data:
+            battle_map.raw_elevation = data['raw_elevation']
+            battle_map.elevation_ft = elevation_rules.elevation_grid_ft(battle_map.raw_elevation)
         # Rebuild objects grid and set map on contained objects
         battle_map.objects = ObjectsGrid(session, battle_map.size[0], battle_map.size[1])
         battle_map.legend = data['legend']
@@ -2914,6 +3102,7 @@ class Map(SerializableObject):
             'base_map': self.base_map,
             'base_map_1': self.base_map_1,
             'base_map_2': self.base_map_2,
+            'raw_elevation': self.raw_elevation,
             'objects': objects_grid,
             'tokens': tokens_grid,
             'meta_map': self.meta_map,

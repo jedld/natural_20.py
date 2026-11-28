@@ -149,10 +149,19 @@ class StaticLightBuilder:
             # Fireplaces can be lit in place without a map mutation; keep them
             # live. Other emitters snapshot radii so equipped_items() is not
             # re-run on every tile during render.
+            # Position is snapshotted with the emitter: the cache is dropped on
+            # every map mutation (spawn / move / remove), so resolving it once
+            # here keeps the per-tile loop to arithmetic only.
+            try:
+                pos = self.map.entity_or_object_pos(entity)
+                pos = (int(pos[0]), int(pos[1]))
+            except Exception:
+                pos = None
+
             if isinstance(entity, Fireplace):
-                emitters.append(('live', entity, None, None))
+                emitters.append(('live', entity, None, None, pos))
             elif (bright + dim) > 0.0:
-                emitters.append(('snap', entity, bright, dim))
+                emitters.append(('snap', entity, bright, dim, pos))
 
             dark_fn = getattr(entity, 'dark_properties', None)
             if callable(dark_fn):
@@ -184,7 +193,8 @@ class StaticLightBuilder:
         light_in_sight = self.map.light_in_sight
         entity_or_object_pos = self.map.entity_or_object_pos
 
-        for kind, entity, snap_bright, snap_dim in self._emitters:
+        for entry in self._emitters:
+            kind, entity, snap_bright, snap_dim, light_pos = entry
             if kind == 'live':
                 light = entity.light_properties()
                 if light is None:
@@ -201,7 +211,21 @@ class StaticLightBuilder:
             if (bright_light + dim_light) <= 0.0:
                 continue
 
-            light_pos_x, light_pos_y = entity_or_object_pos(entity)
+            if light_pos is None:
+                try:
+                    found = entity_or_object_pos(entity)
+                    light_pos = (int(found[0]), int(found[1]))
+                except Exception:
+                    continue
+            light_pos_x, light_pos_y = light_pos
+
+            # Cheap reach test before the raycast. A map full of glowing tiles
+            # (a lava field) used to raycast every emitter for every tile; the
+            # path length between two squares is at least their grid distance,
+            # so an out-of-reach emitter can never contribute and needs no ray.
+            reach = bright_light + dim_light
+            if (abs(pos_x - light_pos_x) > reach or abs(pos_y - light_pos_y) > reach):
+                continue
 
             in_bright, in_dim = light_in_sight(
                 pos_x, pos_y, light_pos_x, light_pos_y,

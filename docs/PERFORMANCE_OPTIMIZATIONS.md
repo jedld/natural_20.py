@@ -114,6 +114,44 @@ These mechanisms ensure that if the map state hasn't changed, `/update` returns 
 
 ---
 
+## 6. Server-Side: Many-Emitter Maps (lava fields) and Elevation LOS
+
+**Problem:** a battle map whose lava pool is authored as one `lava` legend object per
+square (`templates/items/objects.yml` → `light: {bright: 10, dim: 10}`) puts **hundreds of
+emitters** on the map. `StaticLightBuilder.light_at()` raycast **every** emitter for **every**
+tile, and the elevation line-of-sight check (`docs/ELEVATION.md`) re-resolved each ray
+square's objects through the entity registry. On a 40x30 map with 240 lava tiles a single
+`GET /update` spent ~3.9 s in the renderer (`json_render_ms=3796.7`), which the player feels
+as a dead map right after a spell commits.
+
+**Fix (two independent cuts, both semantics-preserving):**
+
+1. **Reach test before the raycast** (`natural20/utils/static_light_builder.py`).
+   The path length between two squares is at least their grid distance, so an emitter whose
+   `bright + dim` radius cannot reach the tile contributes nothing and needs no ray. Emitter
+   positions are also snapshotted with the (already cached) emitter list instead of being
+   resolved per tile. Rays for the lava stadium: **288,000 → ~20,000**.
+2. **Per-map elevation object index** (`natural20/utils/elevation.py`).
+   `elevation_object_index()` reads what the placed objects contribute once per map change —
+   object elevation in feet plus the `ramp` / `stairs` / `falls` / `climbable: false` square
+   sets — and `square_elevation_ft()` / `square_has_flag()` / `square_climbable()` read that
+   cache instead of the registry. `terrain_blocks_ray()` then gets a whole-walk skip: when the
+   tallest surface on the map is below both endpoints' eye/light height, nothing can shadow
+   the ray. Cache invalidation rides a mutation epoch on `ObjectsGrid`
+   (`natural20/uid_containers.py`, bumped by the cell proxy's `append` / `remove` / `clear`),
+   and the surface-max cache also re-keys when the elevation grid object is replaced.
+   Object scans for that render: **~1.5 M → ~25,000**.
+
+**Measured:** the same 40x30 lava-stadium render went from **3.9 s → 0.29 s**, and hover
+`/target` preview requests for a spell with a `select_choice` step dropped to single-digit ms.
+
+**Regression tests:** `tests/test_dynamic_light_cache.py::TestManyGlowingTiles` counts rays and
+object scans during a full render (bounds well below the naive `tiles x emitters`), and
+`test_tall_ridge_still_shadows_the_far_side` proves the fast path did not change the rules: a
+20 ft ridge still throws the square behind it into darkness.
+
+---
+
 ## Monitoring and Verification
 
 To verify these optimizations:
@@ -138,5 +176,8 @@ To verify these optimizations:
 - [`natural20/action.py`](natural20/action.py) — Cached `get_action_subclasses()`
 - [`natural20/battle.py`](natural20/battle.py) — Battle commit with cached subclasses
 - [`natural20/web/json_renderer.py`](natural20/web/json_renderer.py) — Adjacent-tile LOS shortcut
+- [`natural20/utils/static_light_builder.py`](natural20/utils/static_light_builder.py) — Emitter reach test + snapshotted emitter positions
+- [`natural20/utils/elevation.py`](natural20/utils/elevation.py) — Per-map elevation object index, elevation-ray walk skip
+- [`natural20/uid_containers.py`](natural20/uid_containers.py) — `ObjectsGrid` mutation epoch (cache invalidation)
 - [`n20-webapp/webapp/static/engine.js`](n20-webapp/webapp/static/engine.js) — Client-side optimizations
 - [`n20-webapp/webapp/blueprints/navigation.py`](n20-webapp/webapp/blueprints/navigation.py) — `/update` endpoint with render cache

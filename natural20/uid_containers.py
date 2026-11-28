@@ -82,9 +82,17 @@ class EntitiesUIDMap(MutableMapping):
 
 
 class ObjectsCellProxy:
-    def __init__(self, session, uid_list: list[str]):
+    def __init__(self, session, uid_list: list[str], parent: 'ObjectsGrid' = None):
         self._session = session
         self._uids = uid_list
+        self._parent = parent
+
+    def _touch(self):
+        """Bump the grid mutation epoch so per-map caches (elevation, lights)
+        know the contents changed."""
+        parent = self._parent
+        if parent is not None:
+            parent._epoch = getattr(parent, '_epoch', 0) + 1
 
     def __iter__(self):
         for uid in list(self._uids):
@@ -106,15 +114,18 @@ class ObjectsCellProxy:
         if not isinstance(obj, str):
             self._session.register_entity(obj)
         self._uids.append(str(uid))
+        self._touch()
 
     def remove(self, obj):
         uid = obj if isinstance(obj, str) else _uid_for(self._session, obj)
         if uid is None:
             return
         self._uids.remove(str(uid))
+        self._touch()
 
     def clear(self):
         self._uids.clear()
+        self._touch()
 
 
 class ObjectsGrid:
@@ -122,6 +133,9 @@ class ObjectsGrid:
         self._session = session
         self._w = width
         self._h = height
+        # Bumped on every cell mutation (place / remove / map load). Per-map
+        # caches (elevation surface index) rebuild when it changes.
+        self._epoch = 0
         self._grid: list[list[list[str]]] = [
             [[] for _ in range(height)] for _ in range(width)
         ]
@@ -134,7 +148,8 @@ class ObjectsGrid:
         def __getitem__(self, y: int) -> ObjectsCellProxy:
             if y < 0 or y >= self._parent._h:
                 raise IndexError(y)
-            return ObjectsCellProxy(self._parent._session, self._parent._grid[self._x][y])
+            return ObjectsCellProxy(self._parent._session, self._parent._grid[self._x][y],
+                                    self._parent)
 
     def __getitem__(self, x: int) -> 'ObjectsGrid._Col':
         if x < 0 or x >= self._w:

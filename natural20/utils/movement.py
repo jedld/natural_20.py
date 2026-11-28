@@ -173,9 +173,14 @@ def compute_actual_moves(entity: Entity, current_moves, map, battle, movement_bu
         # When this step is a jump segment, allow passing through opposing creatures
         is_jump_step = (not fixed_movement) and (map.jump_required(entity, *m) or (manual_jump and index in manual_jump))
         ignore_opposing = True if is_jump_step else False
-        if not map.passable(entity, *m, battle, True, None, ignore_opposing):
-            if entity.class_feature('incorporeal_movement') and map.passable(entity, *m, battle, True, None, ignore_opposing):
+        prev_square = current_moves[index - 1]
+        if not map.passable(entity, *m, battle, True, prev_square, ignore_opposing, skip_elevation=is_jump_step):
+            if entity.class_feature('incorporeal_movement') and map.passable(entity, *m, battle, True, prev_square, ignore_opposing, skip_elevation=is_jump_step):
                 incorporeal_movement = True
+            elif is_jump_step and map.placeable(entity, *m, battle):
+                # Jumping over a cliff edge / into or out of a pit: the jump
+                # machinery below enforces the jump-distance budget.
+                pass
             else:
                 impediment = 'path_blocked'
                 break
@@ -189,6 +194,11 @@ def compute_actual_moves(entity: Entity, current_moves, map, battle, movement_bu
                     movement_budget -= map.extra_terrain_cost(*m)
             else:
                 movement_budget -= 1
+
+            # Elevation: climbing costs extra movement (PHB: 1 extra foot per
+            # foot climbed; a climb speed uses that speed instead).
+            if not incorporeal_movement and not is_jump_step and hasattr(map, 'elevation_climb_cost_grids'):
+                movement_budget -= map.elevation_climb_cost_grids(prev_square, m, entity)
 
             if requires_squeeze(entity, *m, map, battle):
                 movement_budget -= 1
