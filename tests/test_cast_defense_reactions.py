@@ -3,7 +3,7 @@
 Covers the engine layer that both editions share:
 
 * the per-turn reaction *spell* budget (``Battle.can_cast_reaction_spell``),
-* the edition-dependent Shield AC bonus (+2014: +5, +2024: +2),
+* the Shield AC bonus (+5 in both editions, SRD 5.2.1 p. 161),
 * the 2024 Defensive Cast reaction window (Bolster / Defensive Dueling),
   including its async (player) prompt path.
 """
@@ -180,9 +180,10 @@ def test_casting_a_reaction_spell_spends_the_budget():
 
 # --- edition-dependent Shield bonus -------------------------------------------
 
-def test_shield_ac_bonus_is_edition_scoped():
+def test_shield_ac_bonus_is_five_in_both_editions():
+    # SRD 5.1 p. 179 and SRD 5.2.1 p. 161 both give Shield +5 AC.
     assert Ruleset2014().shield_ac_bonus() == 5
-    assert Ruleset2024().shield_ac_bonus() == 2
+    assert Ruleset2024().shield_ac_bonus() == 5
 
 
 def test_shield_effect_uses_session_ruleset():
@@ -195,17 +196,20 @@ def test_shield_effect_uses_session_ruleset():
     assert ShieldSpell.ac_bonus(holder, {'value': 0}) == 5
 
 
-@pytest.mark.parametrize('ruleset,expected', [(Ruleset2014(), 5), (Ruleset2024(), 2)])
-def test_shield_window_near_miss_width_tracks_ruleset(ruleset, expected):
+@pytest.mark.parametrize('ruleset', [Ruleset2014(), Ruleset2024()])
+def test_shield_window_near_miss_width_tracks_ruleset(ruleset):
     session = _2014_session()
     battle, _map, wizard, mage = _battle(session)
     session.ruleset = ruleset
     controller = _ReactionController(session)
     battle.set_controller_for(wizard, controller)
-    # Roll 17 vs AC 13: inside the 2014 +5 near-miss window (Shield would
-    # save the attack) but outside the 2024 +2 window.
+    # Roll 17 vs AC 13: inside the +5 near-miss window (Shield saves the
+    # attack) in both editions; 18 is outside it.
     force_miss, _events = after_attack_roll_hook(battle, wizard, mage, _Roll(17), 13, {})
-    assert force_miss == (expected == 5)
+    assert force_miss
+    wizard.reset_turn(battle)
+    force_miss, _events = after_attack_roll_hook(battle, wizard, mage, _Roll(18), 13, {})
+    assert not force_miss
 
 
 # --- defensive cast (2024) ------------------------------------------------------

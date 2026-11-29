@@ -86,7 +86,7 @@ class Ruleset2024(Ruleset2014):
         return bool(self._override("squeeze_attack_modifiers", False))
 
     def shield_ac_bonus(self) -> int:
-        return int(self._override("shield_ac_bonus", 2))
+        return int(self._override("shield_ac_bonus", 5))  # SRD 5.2.1 p. 161: still +5
 
     # --- Wild Shape (Druid), PHB 2024 ---
     _MOON_WILD_SHAPE_CR_2024 = ((18, 6.0), (15, 5.0), (12, 4.0), (9, 3.0), (6, 2.0), (3, 1.0))

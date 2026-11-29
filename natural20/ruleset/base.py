@@ -172,7 +172,8 @@ class Ruleset(ABC):
         return bool(self._override("squeeze_attack_modifiers", True))
 
     def shield_ac_bonus(self) -> int:
-        """AC bonus granted by the Shield spell (2014: +5, 2024: +2)."""
+        """AC bonus granted by the Shield spell: +5 in both editions (SRD 5.1 p. 179;
+        SRD 5.2.1 p. 161). Kept as a hook so a campaign can override it."""
         return int(self._override("shield_ac_bonus", 5))
 
     # --- Wild Shape (Druid) ---
