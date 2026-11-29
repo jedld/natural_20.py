@@ -26,6 +26,14 @@ class Chest(Object):
             if source is None:
                 continue
             self.add_item(source['type'], source['qty'], source_item=source)
+        # random_inventory: loot is rolled once at spawn and then persists
+        # as normal inventory (see natural20/utils/random_inventory.py).
+        from natural20.utils.random_inventory import roll_random_inventory
+        for item in roll_random_inventory(self.properties.get('random_inventory')):
+            source = yaml_inventory_source_item(item)
+            if source is None:
+                continue
+            self.add_item(source['type'], source['qty'], source_item=source)
 
     def facing(self):
         # face away from a wall if possible

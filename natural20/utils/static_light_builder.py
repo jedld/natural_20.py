@@ -266,9 +266,12 @@ class StaticLightBuilder:
             src_x, src_y = entity_or_object_pos(entity)
             dx = pos_x - src_x
             dy = pos_y - src_y
-            # Chebyshev/grid distance — Darkness "spreads around corners",
-            # so ignore line-of-sight blocking inside the radius.
-            if max(abs(dx), abs(dy)) <= radius_squares:
+            # Spherical radius: a square is covered when its center falls
+            # within the radius, so the sphere reads as a rounded footprint
+            # (a Chebyshev square would extend ~1.4x the radius at the
+            # corners). Darkness "spreads around corners", so no
+            # line-of-sight test inside the radius.
+            if dx * dx + dy * dy <= radius_squares * radius_squares:
                 return True
         return False
 
@@ -276,6 +279,37 @@ class StaticLightBuilder:
         """True when a square is inside a heavily obscuring gas cloud."""
         self._ensure_dynamic_sources()
         return (pos_x, pos_y) in self._gas_tiles
+
+    def magical_darkness_zones(self):
+        """Active magical-darkness spheres on this map as plain dicts
+        ``{x, y, radius_ft, spell_level}`` (centers in grid squares). Used
+        by the 3D client to render the darkness as a rolling cloud."""
+        self._ensure_dynamic_sources()
+        zones = []
+        entity_or_object_pos = self.map.entity_or_object_pos
+        for entity in self._darkness_sources:
+            try:
+                dark = entity.dark_properties() or {}
+            except Exception:
+                continue
+            try:
+                radius_ft = float(dark.get('radius', 0) or 0)
+            except (TypeError, ValueError):
+                continue
+            if radius_ft <= 0:
+                continue
+            try:
+                pos = entity_or_object_pos(entity)
+                pos = (int(pos[0]), int(pos[1]))
+            except Exception:
+                continue
+            zones.append({
+                'x': pos[0],
+                'y': pos[1],
+                'radius_ft': radius_ft,
+                'spell_level': getattr(entity, 'spell_level', None),
+            })
+        return zones
 
     def tiny_hut_domes(self):
         """Cached Tiny Hut objects on this map (empty tuple when none)."""

@@ -3,14 +3,16 @@
 Full model on the pocket-dimension system (``natural20.utils.pocket_dimension``):
 casting raises a rope at the caster's square (a visible entrance object on the
 map, and the Dispel Magic anchor for the whole space) and opens an invisible
-doorway at its top into a dynamically generated pocket-dimension map. The
-caster and up to ``max_creatures - 1`` allies within ``gather_radius`` feet
-climb in automatically. While inside, creatures live on the pocket map:
-attacks and spells from outside can't reach them (different maps), and they
-also carry the ``rope_trick`` marker plus ``action_restriction`` (attack,
-spell) so nothing leaks out through the doorway. Anyone inside can climb back
-out through the inner entrance, and can pull the rope up so the entrance
-disappears from view outside.
+doorway at its top into a dynamically generated pocket-dimension map.
+**Nobody is transported by the casting itself**: the rope appears and every
+creature (the caster included) climbs in on its own — either by moving onto
+the rope's square or with the entrance's ``climb_in`` free object interaction.
+Only while a creature is inside does it carry the ``rope_trick`` marker plus
+``action_restriction`` (attack, spell) and ``targettable = False``, so nothing
+leaks out through the doorway; climbing back out lifts all of that again.
+Anyone at the entrance (inside *or* outside) can pull the rope up so the
+entrance becomes invisible on the original map — while it is stowed nothing
+passes through the doorway — and let it back down.
 
 The space lasts ``duration_seconds`` of game time (zone ticking expires it),
 ends on Dispel Magic (click the rope square — the zone's square — or the rope
@@ -21,7 +23,6 @@ unregistered, and the rope vanishes.
 from __future__ import annotations
 
 from natural20.spell.spell import Spell
-from natural20.utils.auras import _friendly as friendly
 
 
 class RopeTrickSpell(Spell):
@@ -39,39 +40,7 @@ class RopeTrickSpell(Spell):
         action.target = self.source
         return action
 
-    def members_for(self, entity, battle=None):
-        members = [entity]
-        session = getattr(entity, 'session', None)
-        battle_map = None
-        if battle is not None:
-            battle_map = battle.map_for(entity)
-        elif session is not None and hasattr(session, 'map_for'):
-            battle_map = session.map_for(entity)
-        if battle_map is None:
-            return members
-        limit = int(self.properties.get('max_creatures', 8) or 8)
-        reach = int(self.properties.get('gather_radius', 30) or 30) / battle_map.feet_per_grid
-        nearby = []
-        for other in list(battle_map.entities.keys()):
-            if other is entity or getattr(other, 'object', lambda: False)():
-                continue
-            if not hasattr(other, 'register_effect') or other.dead():
-                continue
-            if not friendly(entity, other, battle):
-                continue
-            try:
-                distance = battle_map.distance(entity, other)
-            except Exception:
-                continue
-            if distance <= reach:
-                nearby.append((distance, other))
-        nearby.sort(key=lambda pair: pair[0])
-        members.extend(other for _, other in nearby[:max(0, limit - 1)])
-        return members
-
     def resolve(self, entity, battle, spell_action, battle_map):
-        members = self.members_for(entity, battle)
-        self.member_uids = ','.join(m.entity_uid for m in members)
         try:
             square = list(battle_map.position_of(entity))
         except Exception:
@@ -80,7 +49,6 @@ class RopeTrickSpell(Spell):
             'type': 'rope_trick',
             'source': entity,
             'target': entity,
-            'members': members,
             'effect': self,
             'spell': self.properties,
             'square': square,
@@ -95,9 +63,16 @@ class RopeTrickSpell(Spell):
         return True
 
     def members(self):
+        """The creatures currently inside the space (zone membership wins;
+        ``member_uids`` is the legacy/save fallback)."""
+        zone = self.zone()
         session = getattr(self.source, 'session', None) or self.session
+        if zone is not None:
+            uids = zone.member_uid_list()
+        else:
+            uids = [u for u in str(self.member_uids or '').split(',') if u]
         out = []
-        for uid in [u for u in str(self.member_uids or '').split(',') if u]:
+        for uid in uids:
             member = session.entity_by_uid(uid) if session is not None else None
             if member is not None:
                 out.append(member)
@@ -123,6 +98,59 @@ class RopeTrickSpell(Spell):
             battle=battle,
         )
 
+    # --- on-entry / on-exit hooks (called by PocketDimensionZone) -----------
+
+    def _duration(self):
+        return int((self.properties or {}).get('duration_seconds', 3600) or 3600)
+
+    def on_member_enter(self, entity):
+        """Apply the inside-the-space state: untargetable from outside plus
+        the no-attack/no-spell restriction, and track the member so dismissal
+        and expiry can find it."""
+        if entity is None or not hasattr(entity, 'register_effect'):
+            return
+        source = self.source
+        for key in ('rope_trick', 'action_restriction'):
+            entity.register_effect(key, RopeTrickSpell, effect=self,
+                                    source=source, duration=self._duration())
+        entity.targettable = False
+        if source is not None:
+            casted = getattr(source, 'casted_effects', None)
+            already = isinstance(casted, list) and any(
+                isinstance(d, dict) and d.get('effect') is self
+                and d.get('target') is entity
+                for d in casted
+            )
+            if not already:
+                session = getattr(source, 'session', None) or self.session
+                start = getattr(session, 'game_time', 0) if session is not None else 0
+                source.add_casted_effect({'target': entity, 'effect': self,
+                                          'expiration': start + self._duration()})
+
+    def on_member_exit(self, entity):
+        """Climbing back out: the creature is targetable again and no longer
+        restricted."""
+        if entity is None:
+            return
+        if hasattr(entity, 'targettable'):
+            entity.targettable = True
+        for key in ('rope_trick', 'action_restriction'):
+            effects = getattr(entity, 'effects', {}).get(key) or []
+            kept = [f for f in effects if f.get('effect') is not self]
+            if kept:
+                entity.effects[key] = kept
+            elif key in getattr(entity, 'effects', {}):
+                entity.effects.pop(key, None)
+        source = self.source
+        if source is not None:
+            casted = getattr(source, 'casted_effects', None)
+            if isinstance(casted, list):
+                source.casted_effects = [
+                    d for d in casted
+                    if not (isinstance(d, dict) and d.get('effect') is self
+                            and d.get('target') is entity)
+                ]
+
     @staticmethod
     def apply(battle, item, session=None):
         if item.get('type') != 'rope_trick':
@@ -140,7 +168,6 @@ class RopeTrickSpell(Spell):
 
         props = effect.properties or {}
         duration = int(props.get('duration_seconds', 3600) or 3600)
-        members = item.get('members') or [source]
 
         zone = create_pocket_dimension(
             session, source, battle, battle_map, square,
@@ -151,28 +178,25 @@ class RopeTrickSpell(Spell):
             size_ft=int(props.get('pocket_size_ft', 30) or 30),
             illumination=float(props.get('pocket_illumination', 0.9) or 0.9),
             token_image=props.get('entrance_token') or 'rope_trick.png',
+            background_image=(props['pocket_background']
+                              if 'pocket_background' in props else None),
             narration=props.get('pocket_narration') or '',
             spell=effect,
         )
         effect.zone_id = zone.id
         effect.pocket_map_name = zone.pocket_map_name
 
-        for member in members:
-            source.add_casted_effect({'target': member, 'effect': effect,
-                                      'expiration': session.game_time + duration})
-            for key in ('rope_trick', 'action_restriction'):
-                member.register_effect(key, RopeTrickSpell, effect=effect, source=source, duration=duration)
-            member.targettable = False
-            zone.enter(member, battle, emit=False)
-
-        # Owner-side entry that targets the zone itself: Dispel Magic's
+        # Owner-side effects: the caster's own entry (sheet display + dismiss)
+        # and the entry targeting the zone itself, which Dispel Magic's
         # end_spell_zone routes through the caster's dismiss hook.
+        source.add_casted_effect({'target': source, 'effect': effect,
+                                  'expiration': session.game_time + duration})
         source.add_casted_effect({'target': zone, 'effect': effect,
                                   'expiration': session.game_time + duration})
 
         session.event_manager.received_event({
             'event': 'rope_trick', 'source': source, 'target': source,
-            'members': [m.label() if hasattr(m, 'label') else str(m) for m in members],
+            'members': [source.label() if hasattr(source, 'label') else str(source)],
             'map': zone.pocket_map_name,
             'zone_id': zone.id,
         })
@@ -186,8 +210,8 @@ class RopeTrickSpell(Spell):
     def dismiss(self, entity, _descriptor=None, opts=None):
         zone = self.zone()
         if zone is not None and not getattr(zone, '_dismissed', False):
-            # Zone teardown ejects everyone next to the rope and clears the
-            # member-side effects (targettable, restrictions).
+            # Zone teardown ejects everyone inside next to the rope and clears
+            # the member-side effects (targettable, restrictions).
             zone.dismiss('dismissed')
             if entity is not None and hasattr(entity, 'targettable') and entity.has_effect('rope_trick'):
                 entity.targettable = True

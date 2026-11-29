@@ -37,7 +37,12 @@ origin map serving as the doorway.
    and lookups keep working for creatures inside), places both entrances, registers the
    zone for ticking, and records it under `session.session_state['pocket_dimensions']`.
    `map_properties` overrides the generated open-room grid; `pocket_map_properties` builds
-   an open room, `maze_map_properties` builds a procedural labyrinth.
+   an open room, `maze_map_properties` builds a procedural labyrinth. Generated rooms use
+   the bundled background `templates/assets/maps/pocket_dimension.png` (with
+   `background_stretch: true`); spell YAML can override it via `pocket_background`. The
+   assets blueprint (`blueprints/assets.py`) resolves map backgrounds with fallbacks into
+   `templates/assets/maps/` and the webapp's static `assets/maps/`, so campaigns need no
+   copies.
 
 Movement across the boundary uses `natural20.map_set.place_entity_instance` — the same
 primitive teleporters use — so the two sides are simply different maps: attacks, spells,
@@ -61,10 +66,20 @@ Runs for expiry, Dispel Magic, caster dismiss, or escape:
 
 ## Spell patterns
 
-- **Rope Trick** (`natural20/spell/rope_trick_spell.py`): visible rope token at the
-  caster's square, up to `max_creatures` gathered allies auto-enter, members get the
-  `rope_trick` marker + `action_restriction` (attack/spell) and `targettable = False`;
-  rope pull/drop hides the entrance.
+- **Rope Trick** (`natural20/spell/rope_trick_spell.py`): a visible rope token at the
+  caster's square (asset `static/assets/objects/rope_trick.png`). Casting does **not**
+  move anyone: creatures enter manually — clicking the entrance offers `climb_in`, and
+  simply *walking onto* the entrance square transports you (the entrance object's
+  `on_enter` hook fires from `Map.move_to`). The inside-state (untargetable +
+  `action_restriction` attack/spell) is applied per creature by the spell's
+  `on_member_enter` / `on_member_exit` hooks, which `PocketDimensionZone.enter/exit`
+  fire, so entering, leaving and save/load all keep it consistent. Up to
+  `max_creatures` may join (`capacity`). Anyone at an entrance (either side) can
+  `pull_rope` as a free object interaction: the outer entrance loses its token and
+  interactions (`rope_stowed`), and a stowed rope also blocks `climb_out` until someone
+  lowers it (`drop_rope`, offered on the inner entrance). `PocketEntranceObject.resolve`
+  returns `refresh_map: True` so the VTT re-renders the outer map when the rope is
+  pulled/lowered.
 - **Maze** (`natural20/spell/maze_spell.py`): invisible entrance at the victim's square,
   `climbable=False`, victim stays fully targetable and unrestricted (it acts inside), the
   zone's `return_square` is the vacated square, and a `maze_npc` (default `minotaur`,

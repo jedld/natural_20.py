@@ -133,11 +133,18 @@ def _map_named(map_list, name) -> Optional[object]:
 def pocket_map_properties(*, side_squares: int, feet_per_grid: int = 5,
                           label: str = 'Pocket Dimension',
                           narration: str = '',
-                          illumination: float = 0.8) -> dict:
-    """ASCII properties for a simple all-floor pocket map."""
+                          illumination: float = 0.8,
+                          background_image: Optional[str] = 'pocket_dimension.png') -> dict:
+    """ASCII properties for a simple all-floor pocket map.
+
+    ``background_image`` names a bundled/campaign map background (resolved by
+    the webapp through ``/assets/maps/<name>``, which also searches
+    ``templates/assets/maps/`` and the bundled static assets). The generated
+    grid is bare floor, so the background is stretched to fit the battlefield.
+    """
     side = max(3, int(side_squares))
     rows = ['.' * side for _ in range(side)]
-    return {
+    props = {
         'name': label,
         'description': narration or label,
         'grid_size': int(feet_per_grid),
@@ -146,6 +153,10 @@ def pocket_map_properties(*, side_squares: int, feet_per_grid: int = 5,
         'legend': {},
         'triggers': {},
     }
+    if background_image:
+        props['background_image'] = background_image
+        props['background_stretch'] = True
+    return props
 
 
 def maze_map_properties(*, cells_x: int = 8, cells_y: int = 8,
@@ -355,6 +366,22 @@ class PocketDimensionZone(PersistentAoEZone):
 
     # --- movement ----------------------------------------------------------
 
+    def _notify_member(self, entity, hook_name: str) -> None:
+        """Let the owning spell decorate/undecorate a creature entering/leaving.
+
+        The spell (``self.spell``) may define ``on_member_enter(entity)`` /
+        ``on_member_exit(entity)`` hooks (Rope Trick uses these to apply the
+        untargetable marker and the no-attack/no-spell restriction only while
+        a creature is actually inside).
+        """
+        spell = getattr(self, 'spell', None)
+        hook = getattr(spell, hook_name, None)
+        if callable(hook):
+            try:
+                hook(entity)
+            except Exception:
+                pass
+
     def enter(self, entity, battle=None, *, emit: bool = True):
         """Move ``entity`` from the outer map into the pocket map."""
         pocket = self.pocket_map()
@@ -371,6 +398,7 @@ class PocketDimensionZone(PersistentAoEZone):
         place_entity_instance(session, entity, pocket, x, y,
                               group=getattr(entity, 'group', None) or 'a')
         self.add_member(entity)
+        self._notify_member(entity, 'on_member_enter')
         if emit:
             _event(session, {
                 'event': 'pocket_dimension_travel',
@@ -383,9 +411,16 @@ class PocketDimensionZone(PersistentAoEZone):
             })
         return (x, y)
 
-    def exit(self, entity, battle=None, *, emit: bool = True):
-        """Move ``entity`` back to the outer map, next to the entrance."""
+    def exit(self, entity, battle=None, *, emit: bool = True, force: bool = False):
+        """Move ``entity`` back to the outer map, next to the entrance.
+
+        Refused while the rope is pulled up (``rope_stowed``): nothing passes
+        through the doorway until someone lowers it again. Teardown paths use
+        ``eject_members`` instead, which ignores this gate.
+        """
         if entity is None:
+            return None
+        if self.rope_stowed and not force:
             return None
         pocket = self.pocket_map()
         outer = self.map
@@ -408,6 +443,7 @@ class PocketDimensionZone(PersistentAoEZone):
         place_entity_instance(session, entity, outer, x, y,
                               group=getattr(entity, 'group', None) or 'a')
         self.remove_member(entity)
+        self._notify_member(entity, 'on_member_exit')
         if emit:
             _event(session, {
                 'event': 'pocket_dimension_travel',
@@ -742,19 +778,22 @@ class PocketEntranceObject(Object):
         if not getattr(zone, 'climbable', True):
             return interactions
         if not self.inside:
+            if zone.rope_stowed:
+                # The rope is pulled up: the doorway is invisible and gives
+                # nothing away to whoever stands where the rope used to be.
+                return interactions
             disabled = False
             reason = None
-            if zone.rope_stowed:
-                disabled, reason = True, 'The rope has been pulled up into the space.'
-            elif zone.is_full(entity):
+            if zone.is_full(entity):
                 disabled, reason = True, 'The hidden space is already full.'
             interactions[CLIMB_IN] = ({'disabled': True, 'disabled_text': reason}
                                       if disabled else {'prompt': 'Climb into the hidden space'})
+            interactions[PULL_ROPE] = {'prompt': 'Pull the rope up into the space'}
         else:
-            interactions[CLIMB_OUT] = {'prompt': 'Climb back down to the ground'}
             if zone.rope_stowed:
                 interactions[DROP_ROPE] = {'prompt': 'Let the rope back down'}
             else:
+                interactions[CLIMB_OUT] = {'prompt': 'Climb back down to the ground'}
                 interactions[PULL_ROPE] = {'prompt': 'Pull the rope up into the space'}
         return interactions
 
@@ -768,6 +807,9 @@ class PocketEntranceObject(Object):
                 'target': self,
                 'battle': opts.get('battle'),
                 'zone_id': getattr(self.zone, 'id', None),
+                # Climbing / pulling the rope changes both maps' contents: ask
+                # the webapp to re-render every client's battlefield.
+                'refresh_map': True,
             }
         return super().resolve(entity, action, other_params, opts)
 
@@ -790,12 +832,37 @@ class PocketEntranceObject(Object):
             zone.enter(entity, result.get('battle') if isinstance(result, dict) else None)
             return True
         if action == CLIMB_OUT:
-            zone.exit(entity)
-            return True
+            if zone.rope_stowed:
+                return self._refused(entity, 'rope_stowed',
+                                     'The rope has been pulled up. Let it back down first.')
+            if not self._near_enough(entity):
+                return self._refused(entity, 'too_far',
+                                     'You must stand at the rope to climb down.')
+            return zone.exit(entity) is not None
         if action in (PULL_ROPE, DROP_ROPE):
+            if not self._near_enough(entity):
+                return self._refused(entity, 'too_far',
+                                     'You must stand at the rope to move it.')
             zone.set_rope_stowed(action == PULL_ROPE)
             return True
         return super().use(entity, result, session)
+
+    # --- walk-through ---------------------------------------------------------
+
+    def on_enter(self, entity, battle_map=None, battle=None, **kwargs):
+        """Walk-through doorway: stepping onto the entrance square crosses to
+        the other side while the rope is let down (``Map.move_to`` hook)."""
+        zone = self.zone
+        if zone is None or zone.expired():
+            return
+        if not getattr(zone, 'climbable', True) or zone.rope_stowed:
+            return
+        if entity is None or getattr(entity, 'object', lambda: False)():
+            return
+        if self.inside:
+            zone.exit(entity, battle)
+        elif not zone.is_full(entity):
+            zone.enter(entity, battle)
 
     # --- save/load ------------------------------------------------------------
 
@@ -836,6 +903,7 @@ def create_pocket_dimension(session, owner, battle, outer_map, entrance_square, 
                             token_image: str = 'rope_trick.png',
                             narration: str = '',
                             map_properties: Optional[dict] = None,
+                            background_image: Optional[str] = None,
                             climbable: bool = True,
                             inner_entrance_pos=None,
                             spell=None) -> PocketDimensionZone:
@@ -845,9 +913,10 @@ def create_pocket_dimension(session, owner, battle, outer_map, entrance_square, 
     ``session.map_for_entity`` POV lookups keep working for creatures inside.
 
     ``map_properties`` overrides the generated open-room grid (the Maze spell
-    passes a procedural labyrinth). ``token_image=None`` hides the doorway
-    tokens; ``climbable=False`` removes the walk-through verbs (escape is an
-    action of the spell that made the space).
+    passes a procedural labyrinth). ``background_image`` supplies the generated
+    room's VTT backdrop (``None`` = none). ``token_image=None`` hides the
+    doorway tokens; ``climbable=False`` removes the walk-through verbs (escape
+    is an action of the spell that made the space).
     """
     from natural20.map import Map
 
@@ -857,9 +926,17 @@ def create_pocket_dimension(session, owner, battle, outer_map, entrance_square, 
 
     short = uuid.uuid4().hex[:8]
     map_name = f"pocket_{name}_{short}"
-    props = map_properties or pocket_map_properties(
-        side_squares=side, feet_per_grid=feet_per_grid,
-        label=label, narration=narration, illumination=illumination)
+    if map_properties is None:
+        props = pocket_map_properties(
+            side_squares=side, feet_per_grid=feet_per_grid,
+            label=label, narration=narration, illumination=illumination,
+            background_image=background_image if background_image is not None
+            else 'pocket_dimension.png')
+    else:
+        props = dict(map_properties)
+        if background_image:
+            props.setdefault('background_image', background_image)
+            props.setdefault('background_stretch', True)
     props = dict(props)
     props.setdefault('name', label)
     props['name'] = map_name

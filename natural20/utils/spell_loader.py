@@ -157,6 +157,7 @@ def _build_spell_class_registry():
     from natural20.spell.freedom_of_movement_spell import (
         FreedomOfMovementSpell, FreedomOfMovementEffect)
     from natural20.spell.wall_of_thorns_spell import WallOfThornsSpell
+    from natural20.spell.wall_of_force_spell import WallOfForceSpell
     from natural20.spell.regenerate_spell import RegenerateSpell
     from natural20.spell.wind_walk_spell import WindWalkSpell
     from natural20.spell.fly_spell import FlySpell
@@ -197,7 +198,6 @@ def _build_spell_class_registry():
         ScorchingRaySpell,
         SunbeamSpell,
         SunburstSpell,
-        WallOfForceSpell,
     )
     from natural20.spell.teleport_spell import TeleportSpell
     # Create a mapping of spell names to spell classes

@@ -1,6 +1,9 @@
 """Gaseous Form: 10 ft fly speed, nonmagical B/P/S resistance, STR/DEX/CON save advantage, no attacks or spells."""
+import pytest
+
 from natural20.actions.attack_action import AttackAction
 from natural20.actions.spell_action import SpellAction
+from natural20.actions.use_item_action import UseItemAction
 from natural20.utils.action_restrictions import is_restricted
 from natural20.utils.serialization import Serialization
 from natural20.utils.spell_loader import spell_is_implemented
@@ -64,3 +67,37 @@ def test_survives_save_and_load():
     assert is_restricted(wizard, 'attack')
     wizard.dismiss_effect(wizard.concentration)
     assert not is_restricted(wizard, 'attack')
+
+
+def test_effect_icon_shown_once():
+    """Gaseous Form registers one effect object under several effect types;
+    the portrait/tile icon list must show it exactly once."""
+    arena = _misted()
+    wizard = arena.wizard
+    assert wizard.effects_str().count('gaseous_form') == 1
+    assert len(wizard.effects_str()) == len(set(wizard.effects_str()))
+
+
+def test_cannot_use_items_while_gaseous():
+    """RAW: carried items "can't be dropped, used, or otherwise interacted
+    with" — the Necklace of Fireballs bead trick stays grounded too."""
+    arena = _misted()
+    wizard = arena.wizard
+    wizard.add_item('necklace_of_fireballs', 1)
+
+    assert UseItemAction.can(wizard, None) is False
+
+    action = UseItemAction(arena.session, wizard, 'use_item')
+    with pytest.raises(Exception):
+        action.build_next('necklace_of_fireballs')
+
+    # The spell-triggering item class refuses on its own as well.
+    item = UseItemAction.to_item_class('MagicSpellItem')(
+        arena.session, None, arena.session.load_equipment('necklace_of_fireballs'))
+    assert item.can_use(wizard, None) is False
+
+    # Once the mist form ends, item use works normally again.
+    wizard.dismiss_effect(wizard.concentration)
+    assert UseItemAction.can(wizard, None) is True
+    assert item.can_use(wizard, None) is True
+    UseItemAction(arena.session, wizard, 'use_item').build_next('necklace_of_fireballs')

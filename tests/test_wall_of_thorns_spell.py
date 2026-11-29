@@ -86,6 +86,32 @@ def test_wall_itself_is_visible_through_fog(tmp_path):
     assert not by_pos[(8, 10)].get('objects')
 
 
+def test_wall_itself_is_visible_in_web_render_mode(tmp_path):
+    """Regression: the webapp sets ``session.render_for_text = False``, which
+    makes ``can_see_square`` default to ``inclusive=True``. The endpoint peek
+    retry for ``see_own_square`` obstacles must still run in that mode (the
+    guard used to skip it exactly when inclusive was True, so thorn tiles
+    rendered fogged in the VTT while the engine tests, which run with
+    render_for_text=True, stayed green)."""
+    arena = Arena(tmp_path, caster='ranger', spells=['wall_of_thorns'])
+    arena.session.render_for_text = False  # what webapp/app.py does
+    caster = arena.caster
+    arena.map.move_to(caster, 8, 6, arena.battle)
+    arena.cast('wall_of_thorns', 6, 'wall', [8, 8])
+    # The wall square in front of the caster is visible...
+    assert arena.map.can_see_square(caster, (8, 8))
+    # ...and so in the 2D renderer (marker present, tile not fogged).
+    from natural20.web.json_renderer import JsonRenderer
+    from natural20.web.map_state import flatten_tiles
+    rows = JsonRenderer(arena.map, arena.battle).render(entity_pov=[caster])
+    by_pos = {(t['x'], t['y']): t for t in flatten_tiles(rows)}
+    assert by_pos[(8, 8)].get('line_of_sight')
+    assert any(o.get('wall_of_thorns_marker') for o in by_pos[(8, 8)]['objects'])
+    # Squares BEHIND the wall remain fogged even in this mode.
+    assert not arena.map.can_see_square(caster, (8, 10))
+    assert not by_pos[(8, 10)].get('objects')
+
+
 def test_appearance_damage_hits_occupants(tmp_path):
     arena = Arena(tmp_path, caster='ranger', spells=['wall_of_thorns'])
     goblin = arena.goblin

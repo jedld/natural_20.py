@@ -32,6 +32,9 @@ class DaylightEffect:
         self.target = target
         self.light_object = light_object
         self.battle_map = battle_map
+        # Spell level, read by Darkness ("light created by a spell of 2nd
+        # level or lower is dispelled") — Daylight is 3rd and survives.
+        self.spell_level = 3
         # Unique per cast: Entity.remove_effect drops every casted effect sharing an id.
         self.instance_id = f"daylight:{uuid.uuid4().hex[:12]}"
 
@@ -84,30 +87,53 @@ class DaylightEffect:
 
 
 def darkness_dispelled_by(battle_map, center, radius_feet, max_level=3):
-    """``Darkness`` objects on ``battle_map`` whose sphere overlaps a sphere of
+    """Magical darkness on ``battle_map`` whose sphere overlaps a sphere of
     ``radius_feet`` at ``center`` and that came from a spell of ``max_level``
-    or lower."""
+    or lower.
+
+    Entries are either ``Darkness`` map objects (point mode) or
+    ``(carrier, DarknessEffect)`` tuples (held mode, darkness travelling
+    with a creature)."""
     if battle_map is None or center is None:
         return []
     feet = battle_map.feet_per_grid or 5
     found = []
     for entity in list(battle_map.entities.keys()):
-        if not isinstance(entity, Darkness):
-            continue
-        level = entity.spell_level if entity.spell_level is not None else 2
-        if level > max_level:
-            continue
         pos = battle_map.entity_or_object_pos(entity)
         if pos is None:
             continue
-        reach = (int(radius_feet) + int(entity.radius_feet)) / feet
-        if max(abs(pos[0] - center[0]), abs(pos[1] - center[1])) <= reach:
-            found.append(entity)
+        if isinstance(entity, Darkness):
+            level = entity.spell_level if entity.spell_level is not None else 2
+            if level > max_level:
+                continue
+            reach = (int(radius_feet) + int(entity.radius_feet)) / feet
+            if ((pos[0] - center[0]) ** 2 + (pos[1] - center[1]) ** 2) ** 0.5 <= reach:
+                found.append(entity)
+            continue
+        # Held-mode Darkness: a dark_override effect on a creature.
+        for descriptor in list((getattr(entity, 'effects', None) or {}).get('dark_override', [])):
+            effect_obj = descriptor.get('effect')
+            if getattr(effect_obj, 'carrier', None) is None:
+                continue
+            level = getattr(effect_obj, 'spell_level', None)
+            if level is None or level > max_level:
+                continue
+            reach = (int(radius_feet) + float(getattr(effect_obj, 'radius_feet', 15) or 15)) / feet
+            if ((pos[0] - center[0]) ** 2 + (pos[1] - center[1]) ** 2) ** 0.5 <= reach:
+                found.append((entity, effect_obj))
     return found
 
 
 def dispel_darkness_object(battle_map, darkness):
-    """End the Darkness spell behind ``darkness`` (drops its caster's concentration)."""
+    """End the Darkness spell behind ``darkness`` (drops its caster's
+    concentration). ``darkness`` is either a ``Darkness`` map object or a
+    ``(carrier, DarknessEffect)`` tuple from held-mode casting."""
+    if isinstance(darkness, tuple):
+        carrier, effect = darkness
+        owner = getattr(effect, 'source', None) or carrier
+        owner.dismiss_effect(effect)
+        battle_map.invalidate_dynamic_lights()
+        return
     owner = darkness.owner
     for entry in list(getattr(owner, 'casted_effects', None) or []):
         effect = entry.get('effect')

@@ -253,6 +253,31 @@ class AttackAction(Action):
         issue_key = attack_target_issue(self.source, target, npc_action)
         if issue_key:
             self.add_validation_issue(issue_key)
+        self._validate_force_wall(battle_map, target)
+
+    def _validate_force_wall(self, battle_map, target):
+        """SRD Wall of Force: nothing can physically pass through the wall —
+        arrows, bolts and thrown weapons stop dead at it."""
+        if battle_map is None:
+            return
+        try:
+            from natural20.spell.objects.wall_of_force import force_wall_blocks_line
+        except Exception:
+            return
+        try:
+            src = battle_map.entity_or_object_pos(self.source)
+            dst = battle_map.entity_or_object_pos(target)
+        except Exception:
+            return
+        if src is None or dst is None:
+            return
+        # Flyers above the 10 ft wall can shoot over it.
+        flying = getattr(self.source, 'is_flying', None)
+        if callable(flying) and flying() and float(
+                getattr(self.source, 'altitude_ft', 0.0) or 0.0) >= 10.0:
+            return
+        if force_wall_blocks_line(battle_map, tuple(src), tuple(dst)):
+            self.add_validation_issue('validation.attack.force_wall')
 
     def build_map(self):
         def set_weapon(weapon):
@@ -1064,8 +1089,10 @@ class AttackAction(Action):
             })
         from natural20.utils.feature_hit_riders import feature_hit_riders
         from natural20.utils.great_weapon_master import gwm_hit_riders
+        from natural20.effects.weapon_hit_rider_effect import weapon_hit_riders
         entries = list(additional_damage_entries(weapon, target=target))
         entries += feature_hit_riders(self.source, weapon, thrown=bool(self.thrown))
+        entries += weapon_hit_riders(self.source, weapon, battle, thrown=bool(self.thrown))
         entries += gwm_hit_riders(self.source, weapon, battle, as_reaction=bool(self.as_reaction))
         from natural20.utils.monster_traits import charge_config, charge_met
         charge = charge_config(weapon)

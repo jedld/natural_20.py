@@ -73,10 +73,13 @@ JSON twin of `GET /update` (which still returns HTML). Same login/POV/fog rules.
   ],
   "objects": [{ "id": "...", "x": 2, "y": 3, "kind": "chest", "opened": false }],
   "lights": [{ "x": 3, "y": 4, "kind": "torch", "bright": 5, "dim": 5, "edge": "s", "lit": true }],
+  "darkness": [{ "x": 6, "y": 6, "radius_ft": 15, "spell_level": 2 }],
   "effects": [{ "effect": "fog", "action": "start", "exclusive": false, "config": { "color": "#aab4c8", "opacity": 0.5 } }],
   "battle_in_progress": false
 }
 ```
+
+`darkness[]` lists active magical-darkness spheres (`Map.magical_darkness_zones()`: center square, radius in feet, casting slot level). The 3D client renders each one as a ray-marched volumetric smoke cloud ([`client-3d/src/scene/darknessClouds.js`](../n20-webapp/client-3d/src/scene/darknessClouds.js)); the 2D VTT gets the same areas as a per-tile `magical_darkness` flag on `tiles` (see `docs/RULESETS.md` → "Darkness and magical light (SRD)").
 
 `entities[].rotation` is the cosmetic token facing in **degrees** (set via the selection-ring knob, see Controls; persisted in `session.session_state['token_rotations']`). `entities[].quick_interact` is the same per-entity hover quick-action list the 2D renderer attaches to tiles (`loot` / `carry` on corpses, …, from `natural20/web/object_quick_interactions.entity_quick_interact_actions_for`). `battle_in_progress` mirrors 2D's `body[data-battle_in_progress]` and gates the hover "Move here" chip.
 

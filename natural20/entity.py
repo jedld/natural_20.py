@@ -1070,7 +1070,10 @@ class Entity(EntityStateEvaluator, Notable):
         return f"{self.name}"
     
     def effects_str(self):
-        return [str(effect['effect']) for effect in self.current_effects()]
+        # One multi-effect spell (Gaseous Form, Wind Walk) registers the same
+        # effect object under several effect types; show its icon once.
+        return list(dict.fromkeys(
+            str(effect['effect']) for effect in self.current_effects()))
 
     def name(self):
         return self.name
@@ -4821,7 +4824,23 @@ class Entity(EntityStateEvaluator, Notable):
             return None
 
         return {'dim': dim, 'bright': bright}
-    
+
+    def dark_properties(self):
+        """Magical darkness carried by this entity (Darkness spell held
+        mode). Mirrors ``light_properties()``: returns a dict with a
+        ``radius`` in feet, or None. The static light builder scans this
+        on every occupant, so the sphere travels with the entity."""
+        dark = self.eval_effect('dark_override', {})
+        if not dark:
+            return None
+        try:
+            radius = float(dark.get('radius', 0) or 0)
+        except (TypeError, ValueError):
+            return None
+        if radius <= 0:
+            return None
+        return dark
+
     def death_saving_throw(self, battle=None):
         advantages, disadvantages = [], []
         if self.has_effect('death_save_advantage_modifier'):

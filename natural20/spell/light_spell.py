@@ -47,6 +47,10 @@ class LightEffect:
         self.target = target
         self.color = color
         self.duration = duration_seconds
+        # Spell level, used by Darkness ("any area of light created by a
+        # spell of 2nd level or lower ... is dispelled"). The Light cantrip
+        # is level 0.
+        self.spell_level = 0
         # Set when the spell is cast through a SpellAction so dismiss hooks
         # have a back-reference if needed.
         self.action = None

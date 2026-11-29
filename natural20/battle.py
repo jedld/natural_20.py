@@ -326,6 +326,7 @@ def action_animator(action, battle=None):
             'target_pos': target_pos,
             'target_positions': target_positions,
             'source': _animation_uid(action.source.entity_uid),
+            'source_pos': _entity_grid_pos(battle, action.source),
             'type': 'spell',
             'label': action.label(),
             'spell': spell_name,
@@ -334,6 +335,16 @@ def action_animator(action, battle=None):
         damage_events = _damage_events_from_action(action, battle)
         if damage_events:
             message['damage_events'] = damage_events
+        # Generic per-action renderer extras (area spells ship their
+        # footprint squares and lingering VFX config here).
+        extra = getattr(action, 'animation_extra', None)
+        if callable(extra):
+            try:
+                extra = extra()
+            except Exception:
+                extra = None
+            if isinstance(extra, dict):
+                message.update(extra)
         return {'type': 'spell', 'message': message}
     elif action and action.action_type == 'look':
         perception_roll, perception_roll_label = _look_perception_roll_payload(action)
@@ -353,6 +364,7 @@ def action_animator(action, battle=None):
         message = {
             'target': target_id(action),
             'source': _animation_uid(action.source.entity_uid),
+            'source_pos': _entity_grid_pos(battle, action.source),
             'type': action.action_type,
             'label': action.label(),
             'spell': action.action_type
@@ -407,6 +419,9 @@ class Battle():
         self.current_turn_index = 0
         self.battle_field_events = {}
         self.round = 0
+        # Battle scripts (``natural20.scripting``) can end the fight via the
+        # ``end_battle`` step; ``battle_ends()`` honors this flag.
+        self.script_end_battle = False
         # Persistent area-of-effect zones (Spike Growth, Web, Spirit
         # Guardians, etc.). Spells append via ``register_zone`` and ticks
         # are driven by ``start_turn`` / ``end_turn`` and movement events.
@@ -972,6 +987,9 @@ class Battle():
         """
         Returns true if the battle has ended
         """
+        if getattr(self, 'script_end_battle', False):
+            return True
+
         groups = set()
 
         for entity in self.combat_order:
@@ -1114,10 +1132,44 @@ class Battle():
                                           "event" : 'top_of_the_round',
                                           "round" : self.round,
                                           "target" : self.current_turn()})
+            self._fire_top_of_round()
 
             if max_rounds is not None and self.round > max_rounds:
                 return True
         return False
+
+    def _fire_top_of_round(self):
+        """Top-of-the-round hooks: zone round ticks (battle-script hazards,
+        per-round environmental effects), then battlefield handlers and map
+        ``triggers: top_of_round:`` entries."""
+        if self.active_zones:
+            for zone in list(self.active_zones):
+                if zone.expired():
+                    zone.dismiss()
+                    continue
+                hook = getattr(zone, 'on_round_start', None)
+                if hook is None:
+                    continue
+                try:
+                    hook(self)
+                except Exception as exc:  # pragma: no cover - defensive
+                    self.event_manager.received_event({
+                        'source': zone, 'event': 'zone_error',
+                        'phase': 'top_of_round', 'error': str(exc),
+                    })
+        current = None
+        try:
+            current = self.current_turn()
+        except Exception:
+            pass
+        if current is not None:
+            try:
+                self.trigger_event('top_of_round', current, {'round': self.round})
+            except Exception as exc:  # pragma: no cover - defensive
+                self.session.event_manager.received_event({
+                    'source': self, 'event': 'zone_error',
+                    'phase': 'top_of_round', 'error': str(exc),
+                })
 
     def while_active(self, max_rounds=None, callback=lambda x: x):
         while True:
@@ -2292,6 +2344,12 @@ class Battle():
             'pending_legendary_phases': list(self.pending_legendary_phases),
             'session': self.session,
             'maps': self.maps,
+            # Battle-script hazards / tile-less zones anchor save/load here
+            # (zones with ``!zone_tile`` markers are aliases of the same
+            # objects); ``relink_persistent_zones`` re-attaches and
+            # re-registers them on load.
+            'active_zones': list(self.active_zones or []),
+            'script_end_battle': bool(getattr(self, 'script_end_battle', False)),
             'readied_actions': {
                 uid: state.to_dict() if hasattr(state, 'to_dict') else dict(state)
                 for uid, state in (self.readied_actions or {}).items()

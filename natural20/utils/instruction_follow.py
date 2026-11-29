@@ -243,23 +243,143 @@ class InstructionPlanner(JevActionPlanner):
         return _fit_state(lines)
 
     def _render_state_no_battle(self, battle, entity) -> str:
-        """Compact entity context when no battle is active."""
+        """Full world context for an exploration (no-battle) instruction step.
+
+        Mirrors what the battle planner hands the model: the entity's own
+        state and sheet, the POV ASCII map (terrain, doors, cover, hazards,
+        allies and enemies from the map itself), nearby creatures with known
+        positions and distances, things the entity can interact with, the
+        named areas around it, and local lighting."""
         m = self._map
         lines = []
         try:
+            from natural20.utils.jev_decision import (
+                _ac_value, _actor_sheet_lines, _dist_ft, _hp_text as _jev_hp_text,
+                _map_creature_roster, _name, _same_faction)
+            hp_text = _jev_hp_text
+
             pos = m.position_of(entity) if m else None
+            ac = _ac_value(entity)
+            ac_part = f"; AC {ac}" if ac is not None else ""
+            map_name = getattr(m, 'name', None) if m is not None else None
             lines.append(
-                f"Entity: {entity.name}; HP {_hp_text(entity)}; pos {pos}; "
-                f"speed {entity.speed()} ft (no combat in progress)"
+                f"Entity: {entity.name}; HP {hp_text(entity)}{ac_part}; "
+                f"pos {pos}; speed {entity.speed()} ft; "
+                f"map {map_name!r} (no combat in progress; your movement is "
+                "unlimited unless the terrain says otherwise)"
             )
             own = getattr(entity, 'statuses', None)
             if own:
                 lines.append("statuses: " + ", ".join(sorted(set(own))))
-            from natural20.utils.jev_decision import _actor_sheet_lines
+            try:
+                if entity.concentration():
+                    lines.append("concentrating")
+            except Exception:
+                pass
             lines.extend(_actor_sheet_lines(battle, entity))
+
+            map_lines = self._render_pov_map(battle, entity, m)
+            if map_lines:
+                lines.extend(map_lines)
+
             if m is not None:
+                seen = []
+                for other in _map_creature_roster(m):
+                    if other is entity:
+                        continue
+                    try:
+                        visible = bool(m.can_see(entity, other))
+                    except Exception:
+                        visible = False
+                    if not visible:
+                        # Out of combat there is no shared combat memory:
+                        # creatures the entity cannot see stay off the state.
+                        continue
+                    opos = None
+                    try:
+                        opos = m.position_of(other)
+                    except Exception:
+                        pass
+                    d = _dist_ft(None, m, entity, other)
+                    side = 'ally' if _same_faction(entity, other) else 'not your group'
+                    down = ''
+                    try:
+                        if other.incapacitated():
+                            down = " (unconscious)" if other.unconscious() \
+                                else " (incapacitated)"
+                    except Exception:
+                        pass
+                    seen.append(
+                        f"{_name(other)} [{side}] at {opos}, "
+                        f"{d if d is not None else '?'} ft"
+                        + (f", hp {hp_text(other)}" if other.hp() is not None else '')
+                        + down
+                    )
+                if seen:
+                    lines.append("creatures you can see: " + "; ".join(seen[:20]))
+                else:
+                    lines.append("creatures you can see: none")
+
+                # Objects/fixtures within reach and the verbs offered there
+                # ("open", "loot", "talk", ...) - what the instruction can
+                # actually act on right now.
                 try:
-                    lines.extend(self._render_pov_map(battle, entity, m))
+                    interactables = []
+                    for obj in m.objects_near(entity, battle=None):
+                        try:
+                            verbs = obj.available_interactions(entity, None) or {}
+                        except Exception:
+                            verbs = {}
+                        if not verbs:
+                            continue
+                        label = getattr(obj, 'name', None)
+                        if not label:
+                            getter = getattr(obj, 'label', None)
+                            label = getter() if callable(getter) else getter
+                        opos = None
+                        try:
+                            opos = m.entity_or_object_pos(obj)
+                        except Exception:
+                            pass
+                        interactables.append(
+                            f"{label or '?'} at {opos}: "
+                            + ", ".join(sorted(verbs)[:8]))
+                    if interactables:
+                        lines.append("objects you can interact with (reach): "
+                                     + "; ".join(interactables[:12]))
+                except Exception:
+                    pass
+
+                # Named areas around you (map annotations / landmarks),
+                # most specific first: behind_bar -> taproom -> tavern.
+                try:
+                    if pos:
+                        from natural20.map_annotations import (
+                            current_location_annotations_at_position,
+                            annotations_at_position,
+                            _annotation_area_size,
+                        )
+                        areas = current_location_annotations_at_position(
+                            m.properties, int(pos[0]), int(pos[1]))
+                        if not areas:
+                            areas = annotations_at_position(
+                                m.properties, int(pos[0]), int(pos[1]))
+                        areas = sorted(areas, key=_annotation_area_size)
+                        names = [str(a.get('label') or a.get('id') or '?')
+                                 for a in areas]
+                        if names:
+                            lines.append("you are in: " + " -> ".join(names))
+                except Exception:
+                    pass
+
+                # Local lighting.
+                try:
+                    if pos and m.magical_darkness_at(int(pos[0]), int(pos[1])):
+                        lines.append("you are inside magical darkness: "
+                                     "you cannot see through it, even with "
+                                     "darkvision")
+                    elif pos and m.light_at(int(pos[0]), int(pos[1])) <= 0.0:
+                        lines.append("your square is dark")
                 except Exception:
                     pass
         except Exception as exc:
@@ -278,7 +398,7 @@ def _mentions_end_turn(instruction: str) -> bool:
 
 def _hp_text(entity) -> str:
     try:
-        return f"{int(entity.current_hp or 0)}/{int(entity.max_hp or 0)}"
+        return f"{entity.hp()}/{entity.max_hp()}"
     except Exception:
         return "?"
 

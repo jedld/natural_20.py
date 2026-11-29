@@ -674,7 +674,12 @@ def build_params(session, entity, battle, build_info, map=None, auto_target=True
                     if require_los and not map.line_of_sight(cur_x, cur_y, nx, ny,
                                                              passability_mode=True, inclusive=True):
                         continue
-                    if _match and [nx, ny] not in _match:
+                    # A match list can mix kinds (spell slug, menu choice,
+                    # slider size...): only coordinate entries constrain
+                    # position choices.
+                    _coord_match = [m for m in (_match or ())
+                                    if isinstance(m, (list, tuple)) and len(m) == 2]
+                    if _coord_match and [nx, ny] not in _coord_match:
                         continue
                     position_choices.append([nx, ny])
             if len(position_choices) > 0 and auto_target and battle:
@@ -705,7 +710,12 @@ def build_params(session, entity, battle, build_info, map=None, auto_target=True
                     if require_los and not map.line_of_sight(cur_x, cur_y, nx, ny,
                                                              passability_mode=True, inclusive=True):
                         continue
-                    if _match and [nx, ny] not in _match:
+                    # Only coordinate entries in a mixed match list constrain
+                    # position choices (spell slug / choice / size entries
+                    # live in the same flat list).
+                    _coord_match = [m for m in (_match or ())
+                                    if isinstance(m, (list, tuple)) and len(m) == 2]
+                    if _coord_match and [nx, ny] not in _coord_match:
                         continue
                     if corpse_criteria is not None:
                         found = corpses_at(map, nx, ny, **corpse_criteria)
@@ -753,6 +763,29 @@ def build_params(session, entity, battle, build_info, map=None, auto_target=True
                 params_list.append(list(_match) if isinstance(_match, list) else [_match])
             else:
                 params_list.append([param.get('default')])
+        elif param_type == "select_slider":
+            # Numeric size/distance slider (Wall of Force length/radius).
+            # Agents can pass a number through match; otherwise use the
+            # param's default (usually the SRD maximum).
+            if _match:
+                options = list(_match) if isinstance(_match, list) else [_match]
+            else:
+                options = [param.get('default')]
+            lo = param.get('min')
+            hi = param.get('max')
+            bounded = []
+            for value in options:
+                try:
+                    number = float(value)
+                except (TypeError, ValueError):
+                    continue
+                if lo is not None:
+                    number = max(float(lo), number)
+                if hi is not None:
+                    number = min(float(hi), number)
+                if number not in bounded:
+                    bounded.append(number)
+            params_list.append(bounded or [param.get('default')])
         else:
             raise ValueError(f"Unknown param type: {param_type}")
 

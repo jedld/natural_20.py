@@ -459,6 +459,8 @@ def classify_object_kind(obj: dict, catalog: dict | None = None) -> str | None:
         return 'thorns'
     if type_name == 'wall_of_thorns_tile':
         return 'thorns'
+    if type_name == 'wall_of_force_tile':
+        return 'force_wall'
     if type_name in ('bonfire', 'bonfire_tile') or 'bonfire' in name:
         return 'campfire'
     if type_name in ('overgrowth', 'overgrowth_tile') or 'overgrowth' in name:
@@ -748,6 +750,10 @@ def build_map_state(
         if obj.get('kind') in _LIGHT_OBJECT_KINDS
     }
     lights = visual_lights_from_map(battle_map, geometry, occupied)
+    try:
+        darkness_zones = battle_map.magical_darkness_zones()
+    except Exception:
+        darkness_zones = []
     return jsonable({
         'map': {
             'name': display_name or getattr(battle_map, 'name', None),
@@ -767,5 +773,6 @@ def build_map_state(
                                             getattr(battle_map, 'session', None))),
         'objects': objects,
         'lights': lights,
+        'darkness': darkness_zones,
         'effects': map_visual_effects(battle_map),
     })
