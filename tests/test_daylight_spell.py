@@ -74,7 +74,10 @@ class DaylightTest(unittest.TestCase):
     def test_dispelling_darkness_ends_the_casters_spell(self):
         self.wizard.spell_slots.setdefault('wizard', {})[2] = 2
         self.wizard.properties.setdefault('prepared_spells', []).append('darkness')
-        darkness_action = SpellAction.build(self.session, self.wizard)['next'](['darkness', 2])['next']([5, 6])
+        darkness_action = (
+            SpellAction.build(self.session, self.wizard)['next'](['darkness', 2])
+            ['next']('point')['next']([5, 6])
+        )
         darkness_action.resolve(self.session, self.map, {})
         self._commit(darkness_action)
         self.assertTrue(any(isinstance(e, Darkness) for e in self.map.entities))

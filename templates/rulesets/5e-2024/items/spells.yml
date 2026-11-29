@@ -189,3 +189,20 @@ shield:
     triggering attack, and you take no damage from magic missile. (The 2024
     reprint of Shield; the engine applies the +2 via
     ``ruleset.shield_ac_bonus``.)
+
+darkness:
+  # 2024 PHB wording (merged over the SRD 5.1 entry). The radius is a fixed
+  # 15-foot sphere in both editions (no "At Higher Levels" clause anywhere);
+  # the 2024 difference is the object option: only an object that isn't being
+  # worn or carried, filled by a 15-foot emanation from that object (engine:
+  # same-radius sphere pinned to the object's square; see DarknessSpell).
+  description: >-
+    For the duration, magical darkness spreads from a point within range and
+    fills a 15-foot-radius sphere. Darkvision can't see through it, and
+    nonmagical light can't illuminate it. Alternatively, you cast the spell
+    on an object that isn't being worn or carried, causing the darkness to
+    fill a 15-foot emanation originating from that object. Covering that
+    object with something opaque, such as a bowl or helm, blocks the
+    darkness. If any of this spell's area overlaps with an area of bright
+    light or dim light created by a spell of level 2 or lower, that other
+    spell is dispelled.

@@ -29,10 +29,13 @@ __all__ = ["SaveForHalfMixin"]
 
 def _is_wall_segment(target) -> bool:
     """Standing map walls are scenery, not saving-throw targets for area
-    spells. Doors and windows set in walls still count."""
+    spells. Doors and windows set in walls still count. Damage-immune
+    spell zone squares (Wall of Force) skip saves the same way."""
     from natural20.item_library.common import StoneWall
     from natural20.item_library.door_object import DoorObject
     try:
+        if (getattr(target, 'properties', None) or {}).get('immune_to_all_damage'):
+            return True
         return (isinstance(target, StoneWall) and not isinstance(target, DoorObject)
                 and not target.dead())
     except Exception:

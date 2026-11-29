@@ -17,6 +17,7 @@ from natural20.session import Session
 
 from natural20.utils.instruction_follow import (
     InstructionEndTurn,
+    InstructionPlanner,
     InstructionReady,
     InstructionStop,
     follow_instruction_step,
@@ -166,6 +167,57 @@ class TestOutOfBattleSteps(unittest.TestCase):
         from natural20.actions.move_action import MoveAction
         self.assertIsInstance(action, MoveAction)
         self.assertTrue(getattr(action, 'move_path', None))
+
+
+class TestOutOfBattleContext(unittest.TestCase):
+    """A no-battle instruction step gets the same class of world context a
+    normal JEV turn receives: POV map, allies and other creatures with known
+    positions, interactable objects and named areas."""
+
+    def setUp(self):
+        random.seed(21)
+        self.session = Session(root_path='tests/fixtures',
+                               event_manager=EventManager())
+        self.map = Map(self.session, 'tests/fixtures/battle_sim.yml')
+        self.session.maps['outbattle'] = self.map
+        self.fighter = PlayerCharacter.load(self.session, 'high_elf_fighter.yml')
+        self.fighter.group = 'a'
+        self.map.add(self.fighter, 3, 3, group='a')
+        # Same-group companion (ally) and a hostile-faction creature nearby.
+        self.mate = self.session.npc('human_guard', {'name': 'Brone', 'group': 'a'})
+        self.map.add(self.mate, 4, 3, group='a')
+        self.foe = self.session.npc('goblin', {'name': 'gob', 'group': 'b'})
+        self.map.add(self.foe, 5, 3, group='b')
+        # A named area covering the party for the "you are in:" line.
+        self.map.properties['map_annotations'] = [{
+            'id': 'taproom', 'label': 'Taproom', 'kind': 'area',
+            'bounds': {'x1': 0, 'y1': 0, 'x2': 9, 'y2': 9},
+        }]
+
+    def test_state_has_map_roster_and_places(self):
+        provider = _FakeProvider()  # stops; we only care about the state
+        follow_instruction_step(provider, None, self.fighter, 'look around')
+        state = provider.calls[0][0]
+        # POV ASCII map now renders without a battle.
+        self.assertIn('map (your current POV', state)
+        self.assertIn('map legend:', state)
+        self.assertIn('(ally)', state)
+        # Roster with names, factions and known positions/distances.
+        self.assertIn('creatures you can see:', state)
+        self.assertIn('Brone [ally]', state)
+        self.assertIn('gob [not your group]', state)
+        self.assertIn('ft', state.split('creatures you can see:', 1)[1])
+        # Named area hierarchy from map annotations.
+        self.assertIn('you are in: Taproom', state)
+
+    def test_pov_map_without_battle_marks_creatures(self):
+        planner = InstructionPlanner(_FakeProvider(), self.fighter, 'look around')
+        planner._map = self.map
+        lines = planner._render_pov_map(None, self.fighter, self.map)
+        self.assertIsNotNone(lines)
+        legend = next(l for l in lines if l.startswith('map legend:'))
+        self.assertIn('Brone (ally)', legend)
+        self.assertIn('gob (enemy)', legend)
 
 
 class TestReadyParsing(unittest.TestCase):

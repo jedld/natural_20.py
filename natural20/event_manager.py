@@ -914,7 +914,8 @@ class EventManager:
                 + (f" with a level {event['cast_level']} slot" if event.get('cast_level') else "")
                 + (": " + "; ".join(
                     f"{o['label']} (level {o['level']}) "
-                    + ("ends" if o['ended'] else "holds")
+                    + ("ends" if o['ended']
+                       else ("can't be dispelled" if o.get('undispellable') else "holds"))
                     + (f" (check {o['roll']} = {o['roll'].result()} vs DC {o['dc']})" if o.get('roll') is not None else "")
                     for o in event['outcomes']) + "."
                    if event.get('outcomes') else ": no spells to dispel.")
@@ -1120,6 +1121,22 @@ class EventManager:
                 f"{len(event.get('squares') or [])} squares "
                 "(it blocks line of sight; moving through costs 4 ft per ft, "
                 "and entering or ending a turn there risks 7d8 slashing damage)."
+            ),
+            'wall_of_force': lambda event: self.output_logger.log(
+                f"{self.show_name(event)} conjures an invisible Wall of Force across "
+                f"{len(event.get('squares') or [])} squares "
+                "(nothing can pass through it; it is immune to all damage and "
+                "can't be dispelled, though disintegrate destroys it instantly)."
+            ),
+            'wall_of_force_pushed': lambda event: self.output_logger.log(
+                f"{self.decorate_name(event.get('target'))} is shoved to one side as "
+                f"the Wall of Force appears through {self.decorate_name(event.get('target'))}'s space."
+            ),
+            'disintegrate_wall': lambda event: self.output_logger.log(
+                f"{self.show_name(event)} disintegrates the {event.get('wall_label') or 'wall of force'}!"
+                if event.get('destroyed') else
+                f"{self.show_name(event)}'s disintegrate washes over the "
+                f"{event.get('wall_label') or 'magical effect'} with no effect."
             ),
             'investiture_flame_line': lambda event: self.output_logger.log(
                 f"{self.show_name(event)} traces a line of flame, searing "

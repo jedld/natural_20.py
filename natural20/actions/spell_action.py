@@ -123,6 +123,19 @@ class SpellAction(Action):
             return self.spell_action.short_name()
         return "spell"
 
+    def animation_extra(self):
+        """Delegate to the spell class's ``animation_extra`` hook (area
+        spells ship their footprint + renderer key + lingering VFX)."""
+        extra = getattr(self.spell_action, 'animation_extra', None)
+        if callable(extra):
+            try:
+                extra = extra()
+            except Exception:
+                extra = None
+            if isinstance(extra, dict):
+                return extra
+        return None
+
     @staticmethod
     def can(entity, battle, opt = None):
         if not entity.has_spells() and not entity.familiar():
@@ -316,6 +329,16 @@ class SpellAction(Action):
                 continue
             if force_dome_blocks_spell(battle_map, caster_pos, tgt_pos):
                 add_validation_issue(self.spell_action, 'spell.tiny_hut.blocks_spell_line')
+                self.validation_issues = list(getattr(self.spell_action, 'validation_issues', []))
+                return
+            # SRD Wall of Force: nothing can physically pass through the
+            # wall, so spells can't be aimed across it either.
+            try:
+                from natural20.spell.objects.wall_of_force import force_wall_blocks_line
+            except Exception:
+                force_wall_blocks_line = None
+            if force_wall_blocks_line and force_wall_blocks_line(battle_map, caster_pos, tgt_pos):
+                add_validation_issue(self.spell_action, 'spell.force_wall.blocks_spell_line')
                 self.validation_issues = list(getattr(self.spell_action, 'validation_issues', []))
                 return
 

@@ -202,7 +202,7 @@ class AreaSaveSpell(DamageScalingMixin, SaveForHalfMixin, Spell):
             description=f"dice_roll.spells.{self.properties.get('id', self.name)}",
             estimated=estimated)
 
-    def _target_entities(self, entity, battle_map, target):
+    def _target_squares(self, entity, battle_map, target):
         if self.SHAPE == 'line':
             squares = battle_map.squares_in_line(
                 battle_map.position_of(entity), target,
@@ -223,11 +223,42 @@ class AreaSaveSpell(DamageScalingMixin, SaveForHalfMixin, Spell):
                 (int(target[0]), int(target[1])),
                 self.properties.get(self.SIZE_KEY, 20),
                 require_los=self.properties.get('require_los', False))
-        return _entities_in_squares(battle_map, squares, entity)
+        return squares
+
+    def _target_entities(self, entity, battle_map, target):
+        return _entities_in_squares(battle_map, self._target_squares(entity, battle_map, target), entity)
+
+    def animation_extra(self):
+        """Generic ``action_animator`` hook payload for area spells.
+
+        ``special_effect``/``spell`` pick the registered 2D/3D renderer by
+        spell id, ``target_squares`` carries the exact footprint, and
+        ``lingering`` asks both clients for a cosmetic post-blast effect
+        (burnt decals + flickering flames) on the affected squares. Fire
+        areas linger by default; YAML ``vfx_lingering`` overrides the kind
+        or sets ``false`` to disable it."""
+        spell_id = str(self.properties.get('id') or str(self)).lower().replace(' ', '_')
+        extra = {'special_effect': spell_id, 'spell': spell_id}
+        if getattr(self, 'footprint_squares', None):
+            extra['target_squares'] = self.footprint_squares
+        linger = self.properties.get('vfx_lingering')
+        if linger is None:
+            damage_type = str(self.DAMAGE_TYPE or self.properties.get('damage_type') or '').lower()
+            linger = 'fire' if damage_type == 'fire' else None
+        if isinstance(linger, str) and linger:
+            extra['lingering'] = {'kind': linger, 'seconds': 6}
+        return extra
 
     def resolve(self, entity, battle, spell_action, battle_map):
         at_level = getattr(spell_action, 'at_level', None) or self.properties.get('level', self.BASE_LEVEL)
-        targets = self._target_entities(entity, battle_map, spell_action.target)
+        try:
+            squares = self._target_squares(entity, battle_map, spell_action.target)
+        except Exception:
+            squares = None
+        self.footprint_squares = [list(s) for s in squares] if squares is not None else None
+        targets = (_entities_in_squares(battle_map, squares, entity)
+                   if squares is not None
+                   else self._target_entities(entity, battle_map, spell_action.target))
         return self.resolve_save_for_half(
             targets,
             ability=self.SAVE,
@@ -312,10 +343,6 @@ class SunbeamSpell(AreaSaveSpell):
     BASE_LEVEL = 6
     SHAPE = 'line'
     SAVE = 'constitution'
-
-
-class WallOfForceSpell(UtilityWizardSpell):
-    TARGET_TYPES = ['point']
 
 
 class ScorchingRaySpell(AttackSpell):
@@ -446,28 +473,104 @@ class ScorchingRaySpell(AttackSpell):
 
 
 class ChainLightningSpell(Spell):
+    """Chain Lightning (SRD, 6th level): one bolt to a primary target, then
+    up to three bolts leap from the PRIMARY to other targets, each within
+    30 feet of the primary. Each target rolls a Dexterity save (10d8
+    lightning, half on success); a target is hit by only one bolt. One
+    additional leap per slot level above 6th.
+
+    The VTT only asks the caster to pick the PRIMARY target (the old
+    ``num: 4`` multi-pick let players pick four unrelated targets and the
+    confirmation flow broke when fewer than four enemies existed). The
+    leaping bolts are auto-selected by RAW constraints: hostile creatures
+    within 30 ft of the primary, nearest first. Objects can be RAW targets
+    too; the auto-leap approximates them away and only prefers creatures."""
+
     def build_map(self, orig_action):
         def set_target(target):
             action = orig_action.clone()
             action.target = target
             return action
-        return {'param': [{'type': 'select_target', 'num': 4,
+        return {'param': [{'type': 'select_target', 'num': 1,
                            'range': self.properties.get('range', 150),
                            'allow_retarget': False,
                            'target_types': ['enemies']}],
                 'next': set_target}
 
+    def _jump_targets(self, entity, battle, battle_map, primary, limit):
+        """Hostile creatures within the jump range of the primary target,
+        nearest first, excluding the caster and the primary itself."""
+        if primary is None or limit <= 0:
+            return []
+        position = battle_map.entity_or_object_pos(primary)
+        if position is None:
+            return []
+        px, py = int(position[0]), int(position[1])
+        per_grid = battle_map.feet_per_grid or 5
+        radius = int(self.properties.get('jump_range', 30)) // per_grid
+        group = battle.entity_group_for(entity)
+        candidates = []
+        seen = set()
+        for dx in range(-radius, radius + 1):
+            for dy in range(-radius, radius + 1):
+                if not (dx or dy):
+                    continue
+                for target in battle_map.entities_at(px + dx, py + dy):
+                    if target is entity or target is primary:
+                        continue
+                    if battle.entity_group_for(target) == group:
+                        continue
+                    if id(target) in seen:
+                        continue
+                    seen.add(id(target))
+                    candidates.append((max(abs(dx), abs(dy)), target))
+        candidates.sort(key=lambda item: item[0])
+        return [target for _distance, target in candidates[:limit]]
+
     def resolve(self, entity, battle, spell_action, battle_map):
-        targets = list(spell_action.target) if isinstance(spell_action.target, (list, tuple)) else [spell_action.target]
-        damage_roll = DieRoll.roll('10d8', battle=battle, entity=entity,
-                                   description='dice_roll.spells.chain_lightning')
+        primaries = (list(spell_action.target)
+                     if isinstance(spell_action.target, (list, tuple))
+                     else [spell_action.target])
+        primary = primaries[0] if primaries else None
+
+        base_level = int(self.properties.get('level', 6))
+        at_level = int(getattr(spell_action, 'at_level', 0) or base_level)
+        bolt_count = int(self.properties.get('bolts', 3)) + max(0, at_level - base_level)
+        secondary = self._jump_targets(entity, battle, battle_map,
+                                       primary, bolt_count)
+
+        # Grid squares of the leaping bolts so the 2D/3D renderers can draw
+        # source -> primary -> each bolt (see animation_extra).
+        self.chain_bolts = []
+        for target in secondary:
+            position = battle_map.entity_or_object_pos(target)
+            if position is not None:
+                self.chain_bolts.append([int(position[0]), int(position[1])])
+
+        targets = [t for t in [primary] + secondary if t is not None]
         spell = AreaSaveSpell(self.session, entity, self.name, self.properties)
-        return spell.resolve_save_for_half(targets, ability='dexterity', dc=_spell_dc(entity, spell_action),
-                                           damage_roll=damage_roll, attack_name='chain_lightning',
-                                           damage_type='lightning', battle=battle)
+        return spell.resolve_save_for_half(
+            targets, ability='dexterity', dc=_spell_dc(entity, spell_action),
+            damage_roll=lambda _t: DieRoll.roll(
+                '10d8', battle=battle, entity=entity,
+                description='dice_roll.spells.chain_lightning'),
+            attack_name='chain_lightning', damage_type='lightning', battle=battle)
+
+    def animation_extra(self):
+        """Renderer payload: jagged lightning arcs from the caster to the
+        primary, then from the primary to each leaping bolt's square."""
+        return {
+            'special_effect': 'chain_lightning',
+            'spell': 'chain_lightning',
+            'bolts': list(getattr(self, 'chain_bolts', []) or []),
+        }
 
 
 class DisintegrateSpell(Spell):
+    """A ray of decaying force. Against a Wall of Force (SRD): "A disintegrate
+    spell destroys the wall instantly" — clicking a square the wall covers
+    (``allow_effects`` targeting) ends the zone with no save and no damage."""
+
     def build_map(self, orig_action):
         def set_target(target):
             action = orig_action.clone()
@@ -475,11 +578,33 @@ class DisintegrateSpell(Spell):
             return action
         return {'param': [{'type': 'select_target', 'num': 1,
                            'range': self.properties.get('range', 60),
-                           'target_types': ['enemies']}],
+                           'target_types': ['enemies'],
+                           # Square clicks are legal too: the wall itself has
+                           # no token to click (same mechanism as Dispel Magic).
+                           'allow_effects': True}],
                 'next': set_target}
 
     def resolve(self, entity, battle, spell_action, battle_map):
         target = spell_action.target
+
+        # --- magical-effect target: a Wall of Force is destroyed instantly --
+        from natural20.utils.dispel import zone_for_target, zone_label
+        zone = zone_for_target(target, battle, battle_map,
+                               effect_id=getattr(spell_action, 'effect_id', None))
+        if zone is not None and (getattr(spell_action, 'effect_id', None)
+                                 or not hasattr(target, 'register_effect')):
+            destroyable = getattr(zone, 'disintegrate_destroys', False)
+            return [{
+                'type': 'disintegrate_wall',
+                'source': entity,
+                'target': target,
+                'effect': self,
+                'spell': self.properties,
+                'zone': zone,
+                'wall_label': zone_label(zone),
+                'destroyed': bool(destroyable),
+            }]
+
         save = SaveCheck.make(target, 'dexterity', _spell_dc(entity, spell_action), battle, {'is_magical': True})
         if save.passed:
             return [{'source': entity, 'target': target, 'attack_name': 'disintegrate',
@@ -491,6 +616,27 @@ class DisintegrateSpell(Spell):
                  'damage_type': 'force', 'damage_roll': damage_roll, 'damage': damage_roll,
                  'spell_save': save.roll, 'save_failed': True, 'dc': _spell_dc(entity),
                  'type': 'spell_damage', 'spell': self.properties}]
+
+    @staticmethod
+    def apply(battle, item, session=None):
+        if item.get('type') != 'disintegrate_wall':
+            return None
+        if session is None and battle is not None:
+            session = battle.session
+        zone = item.get('zone')
+        if item.get('destroyed') and zone is not None:
+            from natural20.utils.dispel import end_spell_zone
+            end_spell_zone(zone)
+        if session is not None:
+            session.event_manager.received_event({
+                'event': 'disintegrate_wall',
+                'source': item.get('source'),
+                'target': item.get('target'),
+                'wall_label': item.get('wall_label'),
+                'destroyed': item.get('destroyed'),
+                'spell': item.get('spell'),
+            })
+        return item.get('zone')
 
 
 class CounterspellSpell(UtilityWizardSpell):
@@ -684,8 +830,11 @@ class DispelMagicSpell(CounterspellSpell):
         if zone is not None and (effect_id or creature is None):
             level = zone_spell_level(zone, getattr(entity, 'session', None))
             check = None
-            ended = level <= cast_level
-            if not ended:
+            # SRD: a Wall of Force "can't be dispelled by dispel magic"
+            # (zone flag ``undispellable``).
+            ended = (level <= cast_level
+                     and not getattr(zone, 'undispellable', False))
+            if not ended and not getattr(zone, 'undispellable', False):
                 check = self._dispel_check(entity, battle, spell_action)
                 ended = check.result() >= 10 + level
             return [{
@@ -699,6 +848,7 @@ class DispelMagicSpell(CounterspellSpell):
                 'outcomes': [{
                     'label': zone_label(zone), 'zone': zone, 'level': level,
                     'roll': check, 'dc': 10 + level, 'ended': ended,
+                    'undispellable': bool(getattr(zone, 'undispellable', False)),
                 }],
             }]
 
@@ -742,7 +892,8 @@ class DispelMagicSpell(CounterspellSpell):
                 'cast_level': item.get('cast_level'),
                 'outcomes': [
                     {'label': o.get('label'), 'level': o.get('level', 0),
-                     'ended': o.get('ended'), 'roll': o.get('roll'), 'dc': o.get('dc')}
+                     'ended': o.get('ended'), 'roll': o.get('roll'), 'dc': o.get('dc'),
+                     'undispellable': o.get('undispellable')}
                     for o in item.get('outcomes') or []
                 ],
             })

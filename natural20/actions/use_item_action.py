@@ -63,6 +63,11 @@ class UseItemAction(Action):
 
     @staticmethod
     def can(entity, battle):
+        from natural20.utils.action_restrictions import is_restricted
+        # Gaseous Form and similar effects forbid manipulating objects: any
+        # item use (drinking, throwing, detaching a bead...) is out.
+        if is_restricted(entity, 'interact'):
+            return False
         if battle is None or entity.total_actions(battle) > 0:
             return True
         try:
@@ -77,7 +82,15 @@ class UseItemAction(Action):
         return False
 
     def can_use_on(self, entity, battle=None):
+        from natural20.utils.action_restrictions import is_restricted
+        if is_restricted(self.source, 'interact'):
+            return False
         props = getattr(self.target_item, 'properties', None) or {}
+        # Spell-triggering items (Necklace of Fireballs, wands, potions of
+        # spell effect) are additionally gated by the 'spell' restriction.
+        if (props.get('spell') or props.get('spell_options')) \
+                and is_restricted(self.source, 'spell'):
+            return False
         if not self.as_reaction and not self._has_resource_for(
                 self.source, battle, self.activation_cost(props)):
             return False
@@ -85,6 +98,20 @@ class UseItemAction(Action):
 
     def usable_items(self):
         return self.source.usable_items()
+
+    def animation_extra(self):
+        """Spell-triggering items (Necklace of Fireballs, wands, scrolls)
+        reuse the spell's own VFX payload so both clients play the spell's
+        renderer instead of nothing for ``use_item``."""
+        extra = getattr(self.spell_action, 'animation_extra', None)
+        if callable(extra):
+            try:
+                extra = extra()
+            except Exception:
+                extra = None
+            if isinstance(extra, dict):
+                return extra
+        return None
 
     def charge_badge_text(self):
         """Compact charge label for the Use Item action icon (single charged item only)."""
@@ -156,6 +183,19 @@ class UseItemAction(Action):
         param = params[0] if isinstance(params[0], dict) else {}
         param_type = param.get('type')
         next_fn = step.get('next')
+        # A select_choice step with a declared default ('match') resolves
+        # automatically, then continues to the next step (e.g. the target).
+        while param_type == 'select_choice':
+            choice = param.get('match')
+            if choice is None or not callable(next_fn):
+                raise ValueError('This item needs to be used from the action bar.')
+            step = next_fn(choice)
+            if isinstance(step, UseItemAction) or not isinstance(step, dict):
+                return _finish(step)
+            params = step.get('param') or []
+            param = params[0] if isinstance(params[0], dict) else {}
+            param_type = param.get('type')
+            next_fn = step.get('next')
         if param_type == 'select_target' and callable(next_fn):
             target_types = [str(entry).strip().lower() for entry in (param.get('target_types') or [])]
             if 'self' not in target_types and 'allies' not in target_types:
@@ -164,6 +204,11 @@ class UseItemAction(Action):
         raise ValueError('This item needs to be used from the action bar.')
 
     def build_next(self, item):
+        from natural20.utils.action_restrictions import is_restricted
+        if is_restricted(self.source, 'interact'):
+            raise Exception(
+                f"{getattr(self.source, 'name', 'This creature')} cannot "
+                "manipulate objects to use items right now")
         item_details = dict(self.session.load_equipment(item) or {})
         if not item_details.get("usable"):
             raise Exception(f"item {item_details.get('name', item)} not usable!")
@@ -207,6 +252,9 @@ class UseItemAction(Action):
         elif item_class == 'MirrorWardItem':
             from natural20.item_library.mirror_ward import MirrorWardItem
             klass = MirrorWardItem
+        elif item_class == 'PowerUpScrollItem':
+            from natural20.item_library.powerup_scroll import PowerUpScrollItem
+            klass = PowerUpScrollItem
         else:
             raise Exception(f"item class {item_class} not found")
         return klass

@@ -15,8 +15,13 @@ class Darkness(SpellAreaSource):
 
     OBJECT_NAME = 'magical_darkness'
     LABEL = 'Magical Darkness'
-    TOKEN = '☼'
-    TOKEN_IMAGE = 'token_darkness.png'
+    TOKEN = ''
+    # No token sprite: the sphere is rendered as a rolling dark cloud by the
+    # clients (2D per-tile ``magical_darkness`` flag, 3D darkness zones).
+    # ``renders_without_token`` keeps the source off the token grid entirely,
+    # so casting on an occupied square never displaces the creature there.
+    TOKEN_IMAGE = None
+    renders_without_token = True
 
     def __init__(self, session, owner, radius_feet=15, spell_level=None, entity_uid=None, **kwargs):
         super().__init__(session, owner, radius_feet, spell_level=spell_level, entity_uid=entity_uid)
