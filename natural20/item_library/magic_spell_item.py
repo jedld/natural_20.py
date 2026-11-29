@@ -19,6 +19,11 @@ class MagicSpellItem(Object):
         return [{'spell': self.properties['spell'], 'level': self.properties.get('level', 1), 'charges': 1}]
 
     def can_use(self, entity, battle):
+        from natural20.utils.action_restrictions import is_restricted
+        # Gaseous Form-style restrictions: no object manipulation, and an
+        # item that triggers a spell is a spell for these purposes.
+        if is_restricted(entity, 'interact') or is_restricted(entity, 'spell'):
+            return False
         charges = self.properties.get('charges')
         if charges:
             resource = entity.get_resource(self._resource_name()) if hasattr(entity, 'get_resource') else None

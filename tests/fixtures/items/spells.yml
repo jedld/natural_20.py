@@ -1547,7 +1547,22 @@ wall_of_force:
   - verbal
   - somatic
   - material
-  description: Create an invisible wall of force.
+  material: a pinch of powder made by crushing a clear gemstone
+  description: >-
+    An invisible wall of force springs into existence at a point you choose
+    within range. The wall appears in any orientation you choose, as a
+    horizontal or vertical barrier or at an angle. It can be free floating
+    or resting on a solid surface. You can form it into a hemispherical dome
+    or a sphere with a radius of up to 10 feet, or you can shape a flat
+    surface made up of ten 10-foot-by-10-foot panels. Each panel must be
+    contiguous with another panel. In any form, the wall is 1/4 inch thick.
+    It lasts for the duration. If the wall cuts through a creature's space
+    when it appears, the creature is pushed to one side of the wall (your
+    choice which side). Nothing can physically pass through the wall. It is
+    immune to all damage and can't be dispelled by dispel magic. A
+    disintegrate spell destroys the wall instantly, however. The wall also
+    extends into the Ethereal Plane, blocking ethereal travel through the
+    wall.
   duration: 10m
   duration_seconds: 600
   level: 5
@@ -1558,8 +1573,14 @@ wall_of_force:
   school: evocation
   concentration: true
   type: control
+  wall_length: 100
+  sphere_radius: 10
+  cube_side: 50
+  wall_height: 10
+  ai_no_recast: true
   spell_list_classes:
   - Wizard
+  - Artificer
   spell_class: Natural20::WallOfForce
 animate_dead:
   label: Animate Dead
@@ -1589,11 +1610,27 @@ chain_lightning:
   - somatic
   - material
   damage_type: lightning
-  description: Lightning arcs to as many as four targets.
+  description: >-
+    You create a bolt of lightning that arcs toward a target of your choice
+    that you can see within range. Three bolts then leap from that target to
+    as many as three other targets, each of which must be within 30 feet of
+    the first target. A target can be a creature or an object and can be
+    targeted by only one of the bolts. A target must make a Dexterity saving
+    throw. The target takes 10d8 lightning damage on a failed save, or half
+    as much damage on a successful one. At Higher Levels: When you cast this
+    spell using a spell slot of 7th level or higher, one additional bolt
+    leaps from the first target to another target for each slot level above
+    6th.
   duration: instant
   level: 6
   name: Chain Lightning
   range: 150
+  bolts: 3
+  jump_range: 30
+  materials:
+  - fur
+  - amber, glass, or crystal rod
+  - three silver pins
   school: evocation
   type: damage
   spell_list_classes:

@@ -544,7 +544,8 @@ def _apply_overlay_entity_to_tile(tile, entity, floor, wx: int, wy: int, battle)
         'prone': entity.prone(),
         'dead': entity.dead(),
         'unconscious': entity.unconscious(),
-        'effects': [str(effect['effect']) for effect in entity.current_effects()],
+        'effects': list(dict.fromkeys(
+            str(effect['effect']) for effect in entity.current_effects())),
         'in_battle': bool(battle and entity in getattr(battle, 'combat_order', [])),
         'opacity': 1.0,
         'team_group': team_group,

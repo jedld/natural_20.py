@@ -1147,6 +1147,35 @@ def _in_battle(map_, x, y) -> bool:
         return False
 
 
+def _map_creature_roster(map_) -> List[Any]:
+    """Living creatures placed on ``map_`` (no spell-area sources/objects).
+
+    Used to build the POV roster when there is no active battle."""
+    out: List[Any] = []
+    for e in list(getattr(map_, 'entities', {}) or {}):
+        try:
+            if not e:
+                continue
+            if callable(getattr(e, 'dead', None)) and e.dead():
+                continue
+            # Spell area sources (Darkness, Daylight...) report hp() None.
+            if e.hp() is None:
+                continue
+            if not callable(getattr(e, 'speed', None)):
+                continue
+            out.append(e)
+        except Exception:
+            continue
+    return out
+
+
+def _same_faction(a, b) -> bool:
+    """Out-of-battle ally test: same faction group (mirrors Battle.allies,
+    which treats equal ``group`` values as allies; PCs default 'a', hostile
+    NPCs 'b')."""
+    return getattr(a, 'group', None) == getattr(b, 'group', None)
+
+
 def _jev_map_radius_ft() -> int:
     try:
         return max(5, int(os.environ.get('N20_JEV_MAP_RADIUS_FT') or DEFAULT_JEV_MAP_RADIUS_FT))
@@ -1509,13 +1538,16 @@ class JevActionPlanner:
         (``Meringo@[7, 3]``) so state text and leaf descriptions stay
         unambiguous.
         """
-        m = battle.map_for(entity) if battle else None
+        m = battle.map_for(entity) if battle else (getattr(self, '_map', None) or
+                                                    getattr(entity, 'current_map', None))
         others = []
         try:
             if battle is not None:
                 others += [e for e in battle.opponents_of(entity) if not e.dead()]
                 others += [a for a in battle.allies_of(entity)
                            if a is not entity and not a.dead()]
+            elif m is not None:
+                others += [e for e in _map_creature_roster(m) if e is not entity]
         except Exception:
             pass
         names = {id(entity): _name(entity)}
@@ -1550,12 +1582,17 @@ class JevActionPlanner:
         return _name(e)
 
     def _render_pov_map(self, battle, entity, m=None) -> Optional[List[str]]:
-        """Entity-centered ASCII map limited to the entity's current POV."""
+        """Entity-centered ASCII map limited to the entity's current POV.
+
+        Works with ``battle is None`` (exploration / player-instruction steps
+        outside combat): the map itself drives terrain, visibility and the
+        creature roster (allies = same faction group, enemies = a group the
+        entity's group opposes)."""
         try:
-            if battle is None:
-                return None
-            if m is None:
+            if m is None and battle is not None:
                 m = battle.map_for(entity)
+            if m is None:
+                m = getattr(self, '_map', None)
             if m is None:
                 return None
             pos = m.position_of(entity)
@@ -1581,25 +1618,34 @@ class JevActionPlanner:
 
             def _visible(e):
                 try:
-                    return bool(battle.can_see(entity, e))
+                    if battle is not None:
+                        return bool(battle.can_see(entity, e))
+                    return bool(m.can_see(entity, e))
                 except Exception:
                     return False
 
             allies: List[Any] = []
-            try:
-                for e in battle.allies_of(entity):
-                    if e is entity:
-                        continue
-                    if _in_radius(e) and _visible(e):
-                        allies.append(e)
-            except Exception:
-                pass
-
             enemies: List[Any] = []
             try:
-                for e in battle.opponents_of(entity):
-                    if _in_radius(e) and _visible(e):
-                        enemies.append(e)
+                if battle is not None:
+                    for e in battle.allies_of(entity):
+                        if e is entity:
+                            continue
+                        if _in_radius(e) and _visible(e):
+                            allies.append(e)
+                    for e in battle.opponents_of(entity):
+                        if _in_radius(e) and _visible(e):
+                            enemies.append(e)
+                else:
+                    # Exploration (no battle): classify the creatures on this
+                    # map by faction group (PCs 'a', hostile NPCs 'b'...).
+                    for e in _map_creature_roster(m):
+                        if e is entity or not _in_radius(e) or not _visible(e):
+                            continue
+                        if _same_faction(entity, e):
+                            allies.append(e)
+                        else:
+                            enemies.append(e)
             except Exception:
                 pass
 

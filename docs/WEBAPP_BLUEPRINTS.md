@@ -29,7 +29,7 @@ Do **not** add new HTTP routes to `app.py` unless they are bootstrap-only (healt
 | `character` | `blueprints/character.py` | `/character_builder/*`, `/character_editor/*`, journal CRUD, `/inventory/container/*`, `/inventory/use` | `character.*` |
 | `notebook` | `blueprints/notebook.py` | `/notebook`, `/notebook/items`, `/notebook/folders`, `/notebook/shared/<id>` — player/campaign notes (SQLite) | `notebook.*` |
 | `battle` | `blueprints/battle.py` | `/start`, `/action`, `/target`, `/actions`, `/actions/batch`, turn order, combat log | `battle.*` |
-| `dm` | `blueprints/dm.py` | `/admin/*`, `/spawn_*`, inventory, `/equipment`, `/item_card`, `/attunement` (attune / end / cancel; `force` is DM-only), `/rest`, audio, entity admin, `/update_resource_pool`, `/update_inspiration`, `/admin/map_sets`, `/admin/map_set/*`, `/admin/sidekick`, `/dm/notes`, `/dm/token_models*` (3D figure uploads/bindings, helper `helpers/token_models.py`; see [VTT_3D.md](VTT_3D.md) → "Token models"), `/admin/illumination`, `/move_entity`, `/delete_entity`, `/undo_delete_entity` (DM Delete-key + Ctrl+Z), `/admin/users` + `/admin/manage_users` (login/role/PC-assignment management, backed by `webapp/user_management.py`) | `dm.*` |
+| `dm` | `blueprints/dm.py` | `/admin/*`, `/spawn_*`, inventory, `/equipment`, `/item_card`, `/attunement` (attune / end / cancel; `force` is DM-only), `/rest`, audio, entity admin, `/update_resource_pool`, `/update_inspiration`, `/admin/map_sets`, `/admin/map_set/*`, `/admin/sidekick`, `/dm/notes`, `/dm/token_models*` (3D figure uploads/bindings, helper `helpers/token_models.py`; see [VTT_3D.md](VTT_3D.md) → "Token models"), `/admin/illumination`, `/move_entity`, `/delete_entity`, `/undo_delete_entity` (DM Delete-key + Ctrl+Z), `/admin/users` + `/admin/manage_users` (login/role/PC-assignment management, backed by `webapp/user_management.py`), `/dm/battle_script` (GET/POST, DM Console → Battle Scripts tab, `static/battle_scripts.js`; see [BATTLE_SCRIPTS.md](BATTLE_SCRIPTS.md)) | `dm.*` |
 | `edit` | `blueprints/edit.py` | `/edit/session`, `/edit/overlay`, `/edit/move`, `/edit/map_graph`, `/edit/map_graph/layout` (campaign YAML authoring; per-DM-session edit mode) | `edit.*` |
 | `merchant` | `blueprints/merchant.py` | `/merchant`, `/merchant/preview`, `/merchant/trade` | `merchant.*` |
 | `client_3d` | `blueprints/client_3d.py` | `/3d` — Three.js VTT sibling (see [VTT_3D.md](VTT_3D.md)) | `client_3d.*` |
@@ -592,6 +592,32 @@ of advancing initiative (AI/LLM controllers still auto-pick in the engine).
 - Tests: `tests/test_legendary_actions.py::TestManualLegendaryPhase`,
   `n20-webapp/tests/webapp/test_legendary_phase.py`.
 
+## Concentration panel (action bar)
+
+When `/actions` renders an entity that is concentrating, the fragment carries a
+dedicated dock on the **right of the action bar** showing the active
+concentration and a **Dismiss** button (replaces the old tiny Common-tab icon).
+
+- Context: `helpers/action_bar.py::_concentration_info(entity)` reads
+  `entity.current_concentration()` and produces `{label, id}` (nicest of the
+  effect's `properties.label` / `spell_name` / `name` / `id`, snake-case
+  prettified); exposed as the `concentration` template key.
+- Markup: `_action_tabs.html` wraps the tabs in `.action-bar-tabs-main` and
+  appends `<aside class="concentration-panel">` when `concentration` is set.
+  The Dismiss button is a plain `.action-button` with
+  `data-action-type="DropConcentrationAction"` and
+  `data-action-opts='{"action_type": "drop_concentration"}'`, so **both**
+  clients bind it with their existing delegated handlers (2D `engine.js`,
+  3D `client-3d/src/main.js`) — no JS changes, and it even supports action-bar
+  hotkey binding. The entity uid resolves through `.closest('.center-action-entry')`.
+- POST `/action`: generic build → validate → commit path.
+  `natural20/actions/drop_concentration_action.py` — `can()` now checks
+  `entity.concentration is not None` (it used to gate on `action_surge_count`,
+  a Second Wind copy-paste bug), and `apply()` dismisses the concentrated
+  effect, which also removes its map object (e.g. the Darkness sphere).
+- Tests: `n20-webapp/tests/webapp/test_concentration_panel_route.py`,
+  `tests/test_darkness_spell.py::test_drop_concentration_action_dismisses_darkness`.
+
 ## Attacking unseen squares (blind attacks)
 
 `blueprints/battle.py` lets attack target mode aim at a square instead of a creature (5e unseen targets; engine side in `docs/UNSEEN_TARGETS.md`).
@@ -839,6 +865,35 @@ Human players can type a free-text intent ("open the door and walk in") and have
 DM repair for an already-orphaned token: `POST /admin/users` `{"op":"assign_character","username":...,"character_uid":<entity uid>,"spawn":false}` (also MCP `dm.user_admin`), and `POST /delete_entity` for any duplicate tokens (undoable via Ctrl+Z).
 
 Tests: `n20-webapp/tests/webapp/test_character_materialization.py` (adoption, no-duplicate, npc exclusion, uid claim + second-player refusal).
+
+## Scripted battles (`battle_script:` maps) — edit-mode gating
+
+Full DSL reference: [BATTLE_SCRIPTS.md](BATTLE_SCRIPTS.md). Webapp glue lives
+in `webapp/scripted_battles.py` (not a blueprint; used by the socketio
+connect hook, `GameManagement.end_current_battle` and MCP).
+
+Wiring points:
+
+- `blueprints/socketio_handlers.py::_arm_battle_scripts_once` — first
+  SocketIO `connect` auto-arms the first pending `trigger: on_map_load`
+  script, but only when `scripted_battles.battle_scripts_auto_arm_allowed()`
+  is true: **false while the app started with `--edit` (`EDIT_MODE` config)
+  or the connecting session has campaign edit mode on**. While suppressed the
+  one-shot `_battle_scripts_armed` flag stays unset, so the script can still
+  arm later.
+- `blueprints/edit.py::edit_session_mode` — `POST /edit/session`
+  `enabled=false` calls `arm_battle_scripts(...)`: leaving authoring mode
+  starts any pending scripted battle.
+- `blueprints/dm.py::battle_script` — `GET/POST /dm/battle_script`
+  (`op=list|run|reset`) behind the DM Console → **Battle Scripts** tab
+  (`static/battle_scripts.js`). Manual runs are allowed **even in edit
+  mode**; `reset` also clears the `_battle_scripts_armed` one-shot flag.
+  Mirrored by MCP `dm.battle_script`.
+- `utils.py::GameManagement.end_current_battle` — runs the script's
+  `on_battle_end` steps via `finish_scripted_battle`.
+
+Tests: `n20-webapp/tests/webapp/test_scripted_battles.py` (arming, once
+bookkeeping, on_battle_end steps, edit-mode suppression + later arming).
 
 - `AGENTS.md` — agent orientation, MCP catalogue, battle/spell conventions
 - `docs/PLAYER_INSTRUCTIONS.md` — System One step-by-step player instructions + System One Ready parsing

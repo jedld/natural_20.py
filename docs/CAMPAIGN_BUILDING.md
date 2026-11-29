@@ -1629,11 +1629,17 @@ spirit_guardians:
   `DieRoll.maximized()` under `max_healing` (spell heals, healing potions, potion-effect items,
   Aura of Vitality).
 - **Daylight** offers a choice: a point (places a `DaylightSource` map object, bright 60 / dim 60)
-  or a held object (a `light_override` on the caster). Overlapping `Darkness` objects from a spell
-  of level 3 or lower are dispelled, ending the caster's Darkness concentration. Both map objects
+  or a held object (a `light_override` on the caster). Overlapping `Darkness` from a spell
+  of level 3 or lower is dispelled — point-mode `Darkness` objects AND held-mode
+  `(carrier, DarknessEffect)` pairs — ending the caster's Darkness concentration. Both map objects
   subclass `natural20/spell/objects/spell_area_source.py` and save/load via the `!magical_darkness`
   and `!daylight_source` tags. Effects that hold a map handle can define `relink_maps(maps)`,
   which `relink_spell_entities` calls on load.
+- **Darkness** mirrors it: a point (a `Darkness` map object; occupied squares allowed) or a held
+  object (a `dark_override` on the caster read by `Entity.dark_properties()`, so the sphere moves
+  with them). YAML `radius_per_level: 10` grows the sphere per upcast slot; overlapping
+  `light_override` effects with `spell_level` <= 2 (Light cantrip) are dispelled on cast. See
+  `docs/RULESETS.md` → "Darkness and magical light (SRD)" for the 2D/3D cloud rendering.
 - **Curses**: spell YAML `curse: true` (Hex) marks an effect as a curse, as does the `cursed`
   status. Item YAML `cursed: true` marks a cursed item. **Remove Curse**
   (`natural20/utils/curses.py`) ends curse effects (the caster loses concentration), clears
@@ -2568,6 +2574,32 @@ legend:
         message: "You find a healing potion and arrows in the chest."
 ```
 
+#### Random loot (`random_inventory:`)
+
+Chests can roll their contents **once at map load** instead of authoring a
+fixed inventory (`natural20/utils/random_inventory.py`). Each row draws
+without replacement from its `from:` pool (`pick: 1` draws one item,
+`pick: all` takes the whole pool; `qty` is the stack size per drawn item).
+The roll happens in `Chest.__init__`, so contents stay stable afterwards and
+persist through save/load as normal chest inventory.
+
+```yaml
+legend:
+  C:
+    name: Arena Cache
+    type: chest
+    lockable: false
+    random_inventory:
+      - pick: 1                    # one random scroll...
+        from: [forge_of_phandelver, altar_of_avernus]
+      - pick: 1                    # ...plus one random +4 weapon
+        from: [longsword_plus_four, longbow_plus_four]
+```
+
+This is generic object loot, not battle-script material — the dnd_pvp arena
+caches in `user_levels/dnd_pvp/maps/start.yml` use it. Tests:
+`tests/test_powerup_scrolls.py`.
+
 ### Traps
 
 #### Pit Trap
@@ -3150,6 +3182,56 @@ inventory:
   - type: arcane_focus
     qty: 1
 ```
+
+### Power-up scrolls (`PowerUpScrollItem`)
+
+A data-driven single-use scroll (`item_class: PowerUpScrollItem`,
+`natural20/item_library/powerup_scroll.py`) targets one allied creature (or
+self) within `power_up.range_ft` and applies a generic `ops` vocabulary.
+Names/flavor stay campaign-only (e.g. `user_levels/dnd_pvp/items/
+equipment.yml`); the ops are generic engine mechanics.
+
+```yaml
+some_scroll:
+  name: Scroll — Whatever
+  type: scroll
+  item_class: PowerUpScrollItem
+  usable: true
+  consumable: true
+  activation: action
+  power_up:
+    range_ft: 30
+    ops:
+      - op: hit_rider           # extra weapon damage when the target hits
+        dice: 1d6
+        damage_type: force
+        weapon: any             # any | melee | ranged
+        once_per_turn: true     # latch keyed on (round, turn)
+        duration_seconds: 60
+      - op: temp_hp             # temporary hit points
+        amount: 20
+      - op: calm                # end one frightened or charmed effect
+      - op: heal                # fixed hit-point recovery
+        amount: 20
+      - op: restore_slot        # one expended slot up to max_level;
+        max_level: 3            # with alt_heal the user picks slot vs heal
+        alt_heal: 20            # (slot chosen with nothing expended → heal)
+      - op: resistance          # resistance to a damage type
+        damage_type: fire
+        duration_seconds: 60
+      - op: speed_bonus         # extra walking speed
+        amount: 10
+        duration_seconds: 60
+```
+
+The `hit_rider` op grants a `WeaponHitRiderEffect`
+(`natural20/effects/weapon_hit_rider_effect.py`): while it lasts, once per
+turn when the owner hits with a weapon attack, `AttackAction._on_hit_riders`
+appends the rider's die as `additional_damage` (shared death-save/massive-
+damage accounting). The `once_per_turn` latch keys on
+`(battle.round, battle.current_turn_index)`, so opportunity attacks get their
+own window. `restore_slot` mirrors `PearlOfPowerItem` with a configurable
+cap. Tests: `tests/test_powerup_scrolls.py`.
 
 ### Containers and size limits
 

@@ -439,6 +439,10 @@ _SPELL_VISUAL_HINTS: dict[str, str] = {
     "wall_of_thorns": (
         "thick braided bramble wall of sharp thorns, green-brown tangled briar barrier"
     ),
+    "wall_of_force": (
+        "translucent pale-blue shimmering force pane with faint glowing edges, "
+        "invisible barrier made of magical force"
+    ),
     "confusion": (
         "overlapping dizzy swirl spirals with orbiting stars and tilted discordant glyphs"
     ),

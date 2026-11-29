@@ -5,11 +5,8 @@ from natural20.action import Action
 class DropConcentrationAction(Action):
     @staticmethod
     def can(entity, battle):
-        # return false if attribute second_wind_count does not exist
-        if not hasattr(entity, 'action_surge_count'):
-            return False
-
-        return battle and entity.concentration is not None
+        # Any creature currently concentrating may end its concentration.
+        return getattr(entity, 'concentration', None) is not None
 
     def label(self):
         return 'Drop Concentration'
@@ -25,7 +22,7 @@ class DropConcentrationAction(Action):
 
     @staticmethod
     def build(session, source):
-        action = DropConcentrationAction(session, source, 'second_wind')
+        action = DropConcentrationAction(session, source, 'drop_concentration')
         return action.build_map()
 
     def resolve(self, _session, _map, opts=None):

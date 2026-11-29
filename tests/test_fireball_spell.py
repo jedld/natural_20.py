@@ -115,6 +115,38 @@ class FireballSpellTestCase(unittest.TestCase):
         spell._damage(self.battle, opts={'at_level': 4})
         self.assertEqual(mock_roll.call_args.args[0], '9d6')
 
+    def test_spell_animation_payload_lingering_fire(self):
+        """The cast payload names the fireball renderer, carries the exact
+        footprint and asks both clients for lingering flames/scorch marks."""
+        from natural20.battle import action_animator
+        action = self._spell_action()
+        action.resolve(self.session, self.battle_map, {'battle': self.battle})
+        message = action_animator(action, self.battle)['message']
+        self.assertEqual(message['special_effect'], 'fireball')
+        self.assertEqual(message['spell'], 'fireball')
+        self.assertEqual(message['target_pos'], [4, 2])
+        self.assertTrue(message['target_squares'])
+        self.assertIn([4, 2], message['target_squares'])
+        self.assertEqual(message['lingering'], {'kind': 'fire', 'seconds': 6})
+
+    def test_necklace_reuses_fireball_animation_payload(self):
+        """Necklace of Fireballs beads play the same VFX as the spell: the
+        UseItemAction delegates to the inner spell's animation extras."""
+        from natural20.actions.use_item_action import UseItemAction
+        from natural20.battle import action_animator
+        self.caster.add_item('necklace_of_fireballs', 1)
+        ua = UseItemAction(self.session, self.caster, 'use_item')
+        step = ua.build_next('necklace_of_fireballs')
+        if isinstance(step, dict):
+            step = step['next']([4, 2])
+        ua.target = [4, 2]
+        ua.resolve(self.session, self.battle_map, {'battle': self.battle})
+        message = action_animator(ua, self.battle)['message']
+        self.assertEqual(message['spell'], 'fireball')
+        self.assertEqual(message['special_effect'], 'fireball')
+        self.assertTrue(message['target_squares'])
+        self.assertEqual(message['lingering'], {'kind': 'fire', 'seconds': 6})
+
 
 if __name__ == '__main__':
     unittest.main()

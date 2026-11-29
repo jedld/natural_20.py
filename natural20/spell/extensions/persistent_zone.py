@@ -70,6 +70,10 @@ class PersistentAoEZone:
     def on_turn_end(self, entity):  # pragma: no cover - override
         return None
 
+    def on_round_start(self, battle):  # pragma: no cover - override
+        """Top-of-the-round tick (``Battle._fire_top_of_round``)."""
+        return None
+
     def on_dismiss(self):  # pragma: no cover - override
         return None
 

@@ -769,16 +769,19 @@ class Map(SerializableObject):
         for player in players:
             column_index, row_index = player['position']
             overrides = player.get('overrides', {})
+            # Authored faction (PvP maps place several parties with distinct
+            # groups); players default to 'a'.
+            group = str(player.get('group') or overrides.get('group') or 'a')
             existing = self._registered_entity_from_meta(player) or self._registered_entity_from_meta(overrides)
             if existing is not None:
-                self.add(existing, column_index, row_index, group='a')
+                self.add(existing, column_index, row_index, group=group)
                 continue
             loaded = PlayerCharacter.load(self.session, player['sheet'], override=overrides)
             existing = self.session.entity_registry.get(getattr(loaded, 'entity_uid', None))
             if existing is not None and existing is not loaded:
-                self.add(existing, column_index, row_index, group='a')
+                self.add(existing, column_index, row_index, group=group)
             else:
-                self.add(loaded, column_index, row_index, group='a')
+                self.add(loaded, column_index, row_index, group=group)
 
         for npc in npcs:
             npc_meta = npc
@@ -1127,9 +1130,12 @@ class Map(SerializableObject):
         self.session.register_entity(entity)
 
         from natural20.utils.corpses import is_animated_remains
-        if is_animated_remains(entity):
+        if is_animated_remains(entity) or getattr(entity, 'renders_without_token', False):
             # Its body is walking around as an undead; stay registered on the
             # map (so the PC is never re-materialized) but without a token.
+            # Spell area sources (Darkness, ...) use the same path: the sphere
+            # may sit on an occupied square (RAW "on an object you are
+            # holding") without displacing the creature's token.
             self.invalidate_dynamic_lights()
             return
 
@@ -1993,8 +1999,11 @@ class Map(SerializableObject):
                 # visible barriers) can be *seen* in their own square, you
                 # just cannot see past them. Re-run the walk excluding the
                 # endpoint square; squares BEHIND the obstacle still fail
-                # because the ray must cross it mid-path.
-                if inclusive or not self._object_opaque_at(pos2_x, pos2_y):
+                # because the ray must cross it mid-path. Only meaningful
+                # when the first walk INCLUDED the endpoint (web render mode,
+                # where ``inclusive`` defaults to True): if it already
+                # excluded it, the identical retry would fail the same way.
+                if not inclusive or not self._object_opaque_at(pos2_x, pos2_y):
                     continue
                 if self.line_of_sight(pos1_x, pos1_y, pos2_x, pos2_y,
                                       inclusive=False, sight_heights=sight_heights) is None:
@@ -2777,6 +2786,11 @@ class Map(SerializableObject):
             return False
         return self._light_builder.magical_darkness_at(pos_x, pos_y)
 
+    def magical_darkness_zones(self):
+        """All active magical-darkness spheres on this map as plain dicts
+        ``{x, y, radius_ft, spell_level}`` (see StaticLightBuilder)."""
+        return self._light_builder.magical_darkness_zones()
+
     def light_at_entity(self, entity, pos_override=None):
         intensities = []
         if pos_override:
@@ -2884,7 +2898,15 @@ class Map(SerializableObject):
                     continue
 
                 if trigger['type'] == 'message':
-                    opt.get('ui_controller').show_message(trigger['content'])
+                    ui = opt.get('ui_controller')
+                    if ui is not None:
+                        ui.show_message(trigger['content'])
+                    else:
+                        # No per-source UI controller (e.g. top-of-round map
+                        # triggers): fall back to the shared console log.
+                        self.session.event_manager.received_event(
+                            {'event': 'console', 'source': source,
+                             'message': trigger['content']})
                 elif trigger['type'] == 'battle_end':
                     return 'battle_end'
                 elif trigger['type'] == 'teleport_destinations':

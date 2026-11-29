@@ -549,6 +549,9 @@ class JsonRenderer:
                         'peek_through': peek_through,
                         'stack_opening': stack_opening,
                     }
+                    # Magical Darkness (spell) square: the 2D VTT renders a
+                    # rolling smoke cloud over these tiles.
+                    shared_attributes['magical_darkness'] = self.map.magical_darkness_at(x, y)
                     # Terrain elevation (feet from baseline, may be negative
                     # for pits) + 8-bit edge masks for 2D contour rendering.
                     if self.map.has_elevation():
@@ -714,6 +717,7 @@ class JsonRenderer:
                             object_info['spike_growth_marker'] = bool(object_entity.properties.get('spike_growth')) and self.map.terrain_overlay_enabled('spike_growth')
                             object_info['lava_marker'] = bool(object_entity.properties.get('lava')) and self.map.terrain_overlay_enabled('lava')
                             object_info['wall_of_thorns_marker'] = bool(object_entity.properties.get('wall_of_thorns')) and self.map.terrain_overlay_enabled('wall_of_thorns')
+                            object_info['wall_of_force_marker'] = bool(object_entity.properties.get('wall_of_force')) and self.map.terrain_overlay_enabled('wall_of_force')
                             object_info['silence_marker'] = bool(object_entity.properties.get('silenced'))
                             object_info['flaming_sphere_marker'] = bool(object_entity.properties.get('flaming_sphere'))
                             object_info['bonfire_marker'] = bool(object_entity.properties.get('bonfire'))
