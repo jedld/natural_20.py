@@ -27,6 +27,12 @@ primal_paths:
   path_of_the_totem_warrior:
     level_3:
       - spirit_seeker
+# Fast Movement (level 5): +10 ft walking speed while not wearing Heavy armor
+# (SRD 5.1 p. 9; SRD 5.2.1 p. 29). The SRD 5.2 overlay inherits it.
+speed_bonuses:
+  - feature: fast_movement
+    amount: 10
+    unless_armor: [heavy]
 progression:
   level_2:
     class_features:
