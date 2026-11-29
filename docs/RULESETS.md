@@ -250,7 +250,7 @@ overlays SRD 5.2 text/metadata onto the shared spell catalogue.
 | **Searing Smite** | Not offered as post-hit BA | **Bonus action** after melee/unarmed hit; ongoing fire + CON save to end (not concentration) |
 | **Shining Smite** | Offered as post-hit BA (no 2014 counterpart, so not gated) | Same: 2d6 radiant (+1d6/slot above 2nd), target glows, attacks vs it have advantage, no Invisible benefit |
 | **Aura of Vitality** | Cast as an action, no heal on cast; BA heal usable the same turn | Cast as a **bonus action** and heals one creature on cast (that turn's pulse); Cleric/Druid/Paladin list |
-| **Shield** | +5 AC until the start of your next turn | +2 AC (SRD 5.2 reprint); engine width via `ruleset.shield_ac_bonus()` |
+| **Shield** | +5 AC until the start of your next turn | +5 AC (unchanged in SRD 5.2.1, p. 161); engine width via `ruleset.shield_ac_bonus()` |
 
 | **Cure Wounds** | 1d8 + mod, +1d8 per slot above 1st | 2d8 + mod, +2d8 per slot above 1st |
 | **Healing Word** | 1d4 + mod, +1d4 per slot above 1st | 2d4 + mod, +2d4 per slot above 1st |
@@ -304,7 +304,7 @@ prepared reaction spell on the target a chance to answer the attack via its
 
 - **Shield** (both editions) only prompts when its AC bonus could turn the
   hit into a miss (near-miss window `AC .. AC+bonus-1`). The bonus is
-  edition-scoped by `Ruleset.shield_ac_bonus()` (+5 / +2), used by the
+  read from `Ruleset.shield_ac_bonus()` (+5 in both editions), used by the
   window, the effect's `ac_bonus` handler and the force-miss check.
 - **Defensive Cast** (PHB 2024; `Natural20::DefensiveCast`,
   `natural20/spell/defensive_cast_spell.py`) prompts when the attack

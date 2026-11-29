@@ -184,11 +184,9 @@ blink:
 
 shield:
   description: >-
-    An invisible barrier of magical force appears and protects you. Until the
-    start of your next turn, you have a +2 bonus to AC, including against the
-    triggering attack, and you take no damage from magic missile. (The 2024
-    reprint of Shield; the engine applies the +2 via
-    ``ruleset.shield_ac_bonus``.)
+    An imperceptible barrier of magical force protects you. Until the start of
+    your next turn, you have a +5 bonus to AC, including against the
+    triggering attack, and you take no damage from Magic Missile.
 
 darkness:
   # 2024 PHB wording (merged over the SRD 5.1 entry). The radius is a fixed

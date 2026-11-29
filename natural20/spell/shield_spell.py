@@ -32,8 +32,8 @@ class ShieldSpell(Spell):
     @staticmethod
     def ac_bonus(entity, effect):
         # AC bonuses from different sources stack (add onto any previous
-        # active value). The Shield bonus itself is edition-dependent:
-        # +5 (PHB 2014) vs +2 (PHB 2024).
+        # active value). The Shield bonus comes from the ruleset hook
+        # (+5 in both editions).
         try:
             bonus = entity.session.ruleset.shield_ac_bonus()
         except Exception:
@@ -56,7 +56,7 @@ class ShieldSpell(Spell):
 
         spell = battle.session.load_spell('shield')
         original_action = opts.get('original_action', None)
-        # PHB 2014 Shield is +5 AC; PHB 2024 reprints it at +2.
+        # Shield is +5 AC in both editions (ruleset hook).
         try:
             shield_bonus = battle.session.ruleset.shield_ac_bonus()
         except Exception:
