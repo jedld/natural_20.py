@@ -50,3 +50,6 @@ expansion_packs/
 # templates/vtt3d.yml only holds runtime token bindings for those samples.
 templates/assets/models/
 templates/vtt3d.yml
+
+# Local SRD reference copies (downloaded, not redistributed — see docs/SRD_REFERENCE.md)
+reference/
