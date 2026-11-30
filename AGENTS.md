@@ -323,6 +323,8 @@ Documentation
 
 For Agents and Humans alike please add,edit or update related information in the docs folder. Update it when information useful to humans and agents alike will benefit from dedicated documentation as well as to update or correct misleading entries. Also create skills for routine tasks.
 
+Rule-accuracy checks (SRD spell/weapon tables, stat blocks, edition wording) must cite the SRD text itself: keep the official SRD 5.1 (2014) and SRD 5.2.1 (2024) PDFs + extracted `.txt` under `reference/srd/` (git-ignored, never committed) — download/usage instructions in **`docs/SRD_REFERENCE.md`**.
+
 Webapp changes: update `docs/WEBAPP_BLUEPRINTS.md` when blueprint layout, helpers, or parity workflow changes.
 
 Small gotchas discovered in the repo:
