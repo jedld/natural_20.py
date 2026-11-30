@@ -207,7 +207,13 @@ _EXTRA_ACTION_ICON_SLUGS = frozenset(
         "attack_second",
         "attack_thrown",
         "bardic_inspiration",
+        "balm_of_peace",
+        "beguiling_magic",
         "closed_chest",
+        "detect_portal",
+        "emboldening_bond",
+        "ethereal_step",
+        "horizon_shift",
         "dash_bonus",
         "disengage_bonus",
         "dismiss_familiar",
@@ -226,8 +232,10 @@ _EXTRA_ACTION_ICON_SLUGS = frozenset(
         "interact_pickup_drop",
         "interact_unlock",
         "inventory",
+        "mantle_of_inspiration",
         "open_chest",
         "patient_defense",
+        "planar_warrior",
         "push",
         "reckless_attack",
         "step_of_the_wind",
@@ -398,7 +406,14 @@ def discover_spell_refs(
     session: Session,
     *,
     spell_output_dir: Path | None = None,
+    include_stubs: bool = False,
 ) -> list[IconAssetRef]:
+    """Spell icon refs from the merged spell catalogue.
+
+    ``include_stubs`` also yields catalogue-only entries (spells.yml rows whose
+    engine behavior is still pending). Sheets render those rows with an icon,
+    so their art is worth generating even before the mechanics land.
+    """
     spells = session.load_all_spells()
     if not isinstance(spells, dict):
         return []
@@ -407,7 +422,7 @@ def discover_spell_refs(
     for key, meta in spells.items():
         if not key or not isinstance(meta, dict):
             continue
-        if not spell_is_implemented(str(key), meta):
+        if not include_stubs and not spell_is_implemented(str(key), meta):
             continue
         refs.append(
             IconAssetRef(
@@ -495,6 +510,7 @@ def scan_missing_icons(
     force: bool = False,
     include_objects: bool = False,
     include_packs: bool = False,
+    include_spell_stubs: bool = False,
     write_to: str = "auto",
 ) -> list[IconAssetRef]:
     only_set = {x.lower() for x in only} if only else None
@@ -516,7 +532,9 @@ def scan_missing_icons(
                 continue
             missing.append(ref)
     if spells:
-        for ref in discover_spell_refs(session, spell_output_dir=spell_output_dir):
+        for ref in discover_spell_refs(
+            session, spell_output_dir=spell_output_dir, include_stubs=include_spell_stubs
+        ):
             if only_set and ref.key.lower() not in only_set:
                 continue
             if not force and spell_icon_exists(ref.key, spell_output_dir=spell_output_dir):
@@ -800,6 +818,7 @@ def run_icon_generation(
 
     include_objects = bool(kwargs.pop("include_objects", False))
     include_packs = bool(kwargs.pop("include_packs", False))
+    include_spell_stubs = bool(kwargs.pop("include_spell_stubs", False))
 
     missing = scan_missing_icons(
         session,
@@ -816,6 +835,7 @@ def run_icon_generation(
         force=bool(kwargs.get("force")),
         include_objects=include_objects,
         include_packs=include_packs,
+        include_spell_stubs=include_spell_stubs,
         write_to=write_to,
     )
     return generate_game_icons(

@@ -137,10 +137,14 @@ class Arena:
         if self.battle is not None:
             caster.reset_turn(self.battle)
         action = self.build(spell, level, *targets, caster=caster)
-        action.resolve(self.session, self.map, {'battle': self.battle})
         if self.battle is not None:
+            # Canonical engine path (the webapp's /action route): resolve and
+            # commit both run inside the undo transaction opened by
+            # Battle.action / Battle.commit.
+            self.battle.action(action)
             self.battle.commit(action)
         else:
+            action.resolve(self.session, self.map, {'battle': None})
             for item in action.result:
                 SpellAction.apply(None, item, self.session)
         return action

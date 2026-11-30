@@ -599,13 +599,24 @@ def load_campaign_yaml(
             continue
         return load_yaml(import_path, campaign_root=import_root)
 
-    # Then check expansion packs.
+    # Then check expansion packs.  When several packs provide the same
+    # non-item resource (e.g. two packs each adding a subclass to
+    # char_classes/ranger.yml), their files are deep-merged in reverse pack
+    # priority so the higher-priority pack wins conflicting keys.
     if _check_expansion:
         expansion_roots = expansion_pack_roots(campaign)
-        for expansion_root in expansion_roots:
+        merged_expansion: dict[str, Any] | None = None
+        for expansion_root in reversed(expansion_roots):
             expansion_file = expansion_root / category / f"{resource}.yml"
             if expansion_file.is_file():
-                return load_yaml(expansion_file, campaign_root=expansion_root)
+                expansion_data = load_yaml(expansion_file, campaign_root=expansion_root)
+                if isinstance(expansion_data, dict):
+                    merged_expansion = (
+                        expansion_data if merged_expansion is None
+                        else deep_merge(merged_expansion, expansion_data)
+                    )
+        if merged_expansion is not None:
+            return merged_expansion
 
     # Ruleset overlay before base templates (first-found for non-merge resources).
     overlay = _load_ruleset_overlay_yaml(campaign, category, resource)

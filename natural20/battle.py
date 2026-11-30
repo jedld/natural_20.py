@@ -1,5 +1,14 @@
+import os
 import random
 import uuid
+
+
+def _os_urandom_seed():
+    """Random seed drawn from the OS, without consuming the module-level
+    ``random`` stream (callers/tests seed that independently)."""
+    return int.from_bytes(os.urandom(4), 'little')
+
+
 from natural20.generic_controller import GenericController
 from natural20.action import Action
 from natural20.actions.attack_action import AttackAction, TwoWeaponAttackAction, LinkedAttackAction
@@ -10,6 +19,7 @@ from natural20.session import Session
 from natural20.entity import Entity
 from natural20.die_roll import DieRoll, Rollable
 from natural20.spell.effects.stench_effect import StenchEffect
+from natural20 import undo
 import pdb
 from natural20.uid_containers import EntitiesUIDMap
 from natural20.utils.legendary_actions import legendary_pool_size
@@ -453,6 +463,12 @@ class Battle():
         self.pending_legendary_phases = []
         self.animation_log_enabled = animation_log_enabled
         self.animation_log = []
+        # Takeback system (natural20.undo): monotonically increasing turn
+        # counter used as the rewind anchor token, plus the per-battle dice
+        # seed that makes every turn's RNG stream reproducible.
+        self.turn_seq = 0
+        self.dice_seed = None
+        undo.instrument_battle(self)
 
         if not standard_controller:
             self.standard_controller = GenericController
@@ -538,6 +554,7 @@ class Battle():
         if entity.properties.get('spiritual'):
             return
 
+        undo.save_attrs(self, 'current_turn_index')
         state = {
             'group': group,
             'action': 0,
@@ -568,7 +585,10 @@ class Battle():
             'help_with': {},
             'extra_attacks_remaining': 0,
         }
-
+        # Journal-aware so every resource / status / initiative tweak made
+        # during an action can be rewound (see natural20.undo). Rebind the
+        # local: journalize returns a copy for plain dicts.
+        state = undo.make_battle_state_journalized(state)
         self.entities[entity] = state
         # Ensure entity is registered for UID-based operations
         self.session.register_entity(entity)
@@ -583,7 +603,9 @@ class Battle():
 
             # get current entity in current turn
             current_entity = self.current_turn()
-            self.combat_order = sorted(self.combat_order, key=lambda a: self.entities[a]['initiative'], reverse=True)
+            undo.replace_contents(self.combat_order, sorted(
+                self.combat_order,
+                key=lambda a: self.entities[a]['initiative'], reverse=True))
 
             # retain current turn
             self.set_current_turn(current_entity)
@@ -598,6 +620,7 @@ class Battle():
 
     # remove an entity from the battle and from the map
     def remove(self, entity, from_map=False):
+        undo.save_attrs(self, 'current_turn_index')
         if entity in self.entities:
             del self.entities[entity]
         if entity in self.late_comers:
@@ -614,6 +637,39 @@ class Battle():
         if from_map:
             self.map_for(entity).remove(entity, battle=self)
 
+    # ------------------------------------------------------------------
+    # Deterministic dice (turn reseed) — docs/UNDO_SYSTEM.md
+    # ------------------------------------------------------------------
+
+    def _turn_dice_seed(self):
+        """Stable per-turn RNG seed: derived from the battle seed plus the
+        round and turn sequence number (never from the hash randomization
+        salt, so it reproduces across processes)."""
+        import hashlib
+        base = int(getattr(self, 'dice_seed', 0) or 0)
+        key = f"n20-dice:{base}:{self.round}:{getattr(self, 'turn_seq', 0)}"
+        return int.from_bytes(hashlib.sha256(key.encode('utf-8')).digest()[:8], 'little')
+
+    def seed_turn_dice(self):
+        """Reseed the game RNG at the start of every turn.
+
+        A turn's whole RNG stream (attack rolls, saves, push shoves, flee
+        decisions…) is then reproducible: rewinding to the turn start and
+        replaying the same choices lands on identical dice. The battle seed
+        comes from the campaign's ``dice_seed`` in ``game.yml`` (fixed
+        campaign-wide determinism for tests/research) or a random base drawn
+        once at battle start (reproducible within the battle)."""
+        if getattr(self, 'dice_seed', None) is None:
+            return None
+        seed = self._turn_dice_seed()
+        random.seed(seed)
+        return seed
+
+    def resync_turn_dice(self):
+        """Re-seed after an undo/rewind so redoing the turn replays the
+        same dice stream."""
+        return self.seed_turn_dice()
+
     def start(self, combat_order=None, custom_initiative=None):
         """
         Starts the combat
@@ -621,6 +677,25 @@ class Battle():
         :param combat_order: the order of combat
         :param custom_initiative: a custom function to determine initiative
         """
+        with undo.transaction(kind='battle_start', label='start_battle',
+                              token=('battle', id(self)), battle=self,
+                              force=True):
+            undo.save_attrs(self, 'dice_seed', 'turn_seq', 'started',
+                            'round', 'current_turn_index')
+            if getattr(self, 'dice_seed', None) is None:
+                # Only adopt a dice stream when the campaign opted in
+                # (game.yml ``dice_seed:``); otherwise the global RNG keeps
+                # its current stream (legacy behaviour).
+                session_seed = getattr(self.session, 'dice_seed', None) \
+                    if self.session is not None else None
+                if session_seed is not None:
+                    try:
+                        self.dice_seed = int(session_seed)
+                    except (TypeError, ValueError):
+                        self.dice_seed = _os_urandom_seed()
+            self._start_inner(combat_order, custom_initiative)
+
+    def _start_inner(self, combat_order=None, custom_initiative=None):
         self.started = True
         self.current_turn_index = 0
         try:
@@ -630,12 +705,13 @@ class Battle():
             pass
 
         if combat_order:
-            self.combat_order = combat_order
+            undo.replace_contents(self.combat_order, combat_order)
             return
 
         # roll for initiative
         if isinstance(custom_initiative, list):
-            self.combat_order = custom_initiative
+            undo.replace_contents(self.combat_order, custom_initiative)
+            return
         else:
             _combat_order = [[entity,v] for entity, v in self.entities.items() if not entity.dead()]
             for entity, v in _combat_order:
@@ -644,8 +720,10 @@ class Battle():
                 else:
                     v['initiative'] = entity.initiative(self)
 
-            self.combat_order = [entity for entity, _ in _combat_order]
-            self.combat_order = sorted(self.combat_order, key=lambda a: self.entities[a]['initiative'], reverse=True)
+            _order = sorted(
+                (entity for entity, _ in _combat_order),
+                key=lambda a: self.entities[a]['initiative'], reverse=True)
+            undo.replace_contents(self.combat_order, _order)
         self.event_manager.received_event({"event": 'start_of_combat',
                                            "target" : self.current_turn,
                                            "combat_order" : [[e, self.entities[e]['initiative']] for e in self.combat_order],
@@ -778,6 +856,7 @@ class Battle():
         if entity not in self.combat_order:
             raise Exception('entity not in combat order')
 
+        undo.save_attrs(self, 'current_turn_index')
         self.current_turn_index = self.combat_order.index(entity)
 
     def reorder_initiative(self, entity_uids):
@@ -788,7 +867,8 @@ class Battle():
         """
         if not entity_uids:
             return False
-            
+        
+        undo.save_attrs(self, 'current_turn_index')
         # Get current turn entity to preserve it
         current_entity = self.current_turn() if self.combat_order else None
         
@@ -806,7 +886,7 @@ class Battle():
         
         # Reorder the combat order
         new_combat_order = [uid_to_entity[uid] for uid in entity_uids]
-        self.combat_order = new_combat_order
+        undo.replace_contents(self.combat_order, new_combat_order)
         
         # Restore the current turn index if there was a current entity
         if current_entity:
@@ -832,6 +912,23 @@ class Battle():
         return self.map_for(entity).entity_or_object_pos(entity)
 
     def start_turn(self):
+        # Turn boundary: journaled as the rewind anchor for
+        # ``rewind_to_turn_start`` (natural20.undo), and the point where the
+        # turn's deterministic dice stream is (re)started.
+        self.turn_seq = (getattr(self, 'turn_seq', 0) or 0) + 1
+        token = ('turn', id(self), self.turn_seq)
+        current = None
+        try:
+            current = self.current_turn()
+        except Exception:
+            pass
+        with undo.transaction(kind='turn_boundary', label='start_turn',
+                              actor=current, token=token, battle=self,
+                              force=True):
+            self.seed_turn_dice()
+            return self._start_turn_inner()
+
+    def _start_turn_inner(self):
         entity = self.current_turn()
         entity_pos = self.entity_or_object_pos(entity)
 
@@ -903,6 +1000,14 @@ class Battle():
         process_pending_summons(entity, self)
 
     def end_turn(self):
+        # End-of-turn ticks (zone damage via the end_of_turn event, mastery
+        # expiry, legendary windows) are journaled as part of the turn.
+        token = ('turn', id(self), int(getattr(self, 'turn_seq', 0) or 0), 'end')
+        with undo.transaction(kind='turn_boundary', label='end_turn',
+                              token=token, battle=self):
+            return self._end_turn_inner()
+
+    def _end_turn_inner(self):
         current = self.current_turn()
         try:
             from natural20.weapon_mastery import expire_mastery_end_of_turn
@@ -1072,6 +1177,12 @@ class Battle():
         return inefficiency
 
     def next_turn(self, max_rounds=None):
+        token = ('turn', id(self), int(getattr(self, 'turn_seq', 0) or 0), 'advance')
+        with undo.transaction(kind='turn_boundary', label='next_turn',
+                              token=token, battle=self):
+            return self._next_turn_inner(max_rounds)
+
+    def _next_turn_inner(self, max_rounds=None):
         # ``end_turn`` already fired the end-of-turn event for this slot;
         # firing it again would tick persistent zones (Grease, Web) twice.
         if getattr(self, '_end_of_turn_fired', None) != (self.round, self.current_turn_index):
@@ -1080,6 +1191,7 @@ class Battle():
         from natural20.utils.escape_plan import process_departures
         process_departures(self)
         if self.started and self.battle_ends():
+            undo.save_attrs(self, 'started')
             self.session.event_manager.received_event({"source" : self, "event" : 'end_of_combat'})
             from natural20.utils.battle_statistics import emit_battle_statistics
             emit_battle_statistics(self)
@@ -1123,6 +1235,17 @@ class Battle():
         return self.current_turn()
 
     def _advance_turn_index(self, max_rounds=None):
+        # Turn advance is a journaled boundary: round ticks (hazard damage,
+        # top-of-round triggers, clock) become rewound when a DM rolls a
+        # battle back across the boundary. Its token is distinct from the
+        # start-turn anchor so undo-last steps over exactly one boundary.
+        token = ('turn', id(self), int(getattr(self, 'turn_seq', 0) or 0), 'advance')
+        with undo.transaction(kind='turn_boundary', label='advance_turn',
+                              token=token, battle=self):
+            return self._advance_turn_index_inner(max_rounds)
+
+    def _advance_turn_index_inner(self, max_rounds=None):
+        undo.save_attrs(self, 'round', 'current_turn_index')
         self.current_turn_index += 1
         if self.current_turn_index >= len(self.combat_order):
             self.current_turn_index = 0
@@ -1341,7 +1464,10 @@ class Battle():
         # check if action is a generator due to a yield
         if hasattr(action, 'send'):
             return action
-        else:
+        token = ('action', str(getattr(action, 'uid', None) or id(action)))
+        with undo.transaction(kind='action', label=str(action), token=token,
+                              actor=getattr(action, 'source', None),
+                              battle=self):
             return action.resolve(self.session, self.map_for(action.source), opts)
     
     def resolve_action(self, source, action_type, opts=None):
@@ -1380,6 +1506,16 @@ class Battle():
         if hasattr(action, 'send'):
             return action
 
+        if action.committed:
+            return
+
+        token = ('action', str(getattr(action, 'uid', None) or id(action)))
+        with undo.transaction(kind='action', label=str(action), token=token,
+                              actor=getattr(action, 'source', None),
+                              battle=self):
+            return self._commit_inner(action)
+
+    def _commit_inner(self, action):
         if action.committed:
             return
 
@@ -2350,6 +2486,8 @@ class Battle():
             # re-registers them on load.
             'active_zones': list(self.active_zones or []),
             'script_end_battle': bool(getattr(self, 'script_end_battle', False)),
+            # Deterministic-dice base seed (see seed_turn_dice).
+            'dice_seed': getattr(self, 'dice_seed', None),
             'readied_actions': {
                 uid: state.to_dict() if hasattr(state, 'to_dict') else dict(state)
                 for uid, state in (self.readied_actions or {}).items()
@@ -2413,6 +2551,8 @@ class Battle():
         battle.animation_log = data.get('animation_log', [])
         battle.legendary_phase = data.get('legendary_phase')
         battle.pending_legendary_phases = list(data.get('pending_legendary_phases') or [])
+        battle.dice_seed = data.get('dice_seed')
+        undo.instrument_battle(battle)
 
         # Restore readied actions if present.
         readied = data.get('readied_actions') or {}

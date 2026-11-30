@@ -269,6 +269,43 @@ Campaign-local `items/spells.yml` entries still win over the overlay for matchin
 
 Slot healing dice are YAML-driven: `heal_dice` (base) plus `heal_dice_per_slot` times the levels above the spell's base level (`slot_healing_dice` in `natural20/spell/cure_wounds_spell.py`).
 
+### SRD staples promoted from catalogue stubs
+
+`templates/items/spells.yml` keeps SRD entries whose engine behavior is still
+"implementation pending" (they appear on sheets but do nothing). Four of them
+were wired up for the `dnd_pvp` imports (tests: `tests/test_pvp_ddb_spells_wave2.py`):
+
+| Spell | Engine model | Not modelled |
+|---|---|---|
+| **Longstrider** (`natural20/spell/longstrider_spell.py`) | stacked `speed_override` handler adding 10 ft to `Entity.speed()`, concentration 1 h | none |
+| **Enhance Ability** (`enhance_ability_spell.py`) | `select_choice` aspect menu; Bear/Cat register `save_advantage_modifier`, Bull/Fox/Owl register `ability_check_advantage_modifier` (the same hooks Hex and Silvery Barbs use), Spider's Climb registers `climb_speed` | Bull's Strength carrying capacity; the check advantage does not extend to attack rolls |
+| **Goodberry** (`goodberry_spell.py`) | adds 10 `goodberry` consumables (`EffectConsumableItem`, `heal: 1`, `templates/items/magic_items.yml`) to the caster's inventory, shareable through give/loot | the "withers at the end of the day" expiry; the item text carries the one-day-of-rations rule |
+| **Thaumaturgy** (`thaumaturgy_spell.py`) | `text_input` step describing the trick, logged as a `thaumaturgy` event | the cosmetic effects stay DM-adjudicated |
+
+Both concentration effects end through `dismiss()`, which is also what the
+concentration auto-break (`Battle.start_concentration`) and the spell's own
+`concentration_replaced` path call — that path passes the **caster**, so an
+effect registered on another creature must also clean up its stored `target`.
+
+### SRD staples promoted from catalogue stubs
+
+`templates/items/spells.yml` keeps SRD entries whose engine behavior is still
+"implementation pending" (they appear on sheets but do nothing). Four of them
+were wired up for the `dnd_pvp` imports (tests: `tests/test_pvp_ddb_spells_wave2.py`):
+
+| Spell | Engine model | Not modelled |
+|---|---|---|
+| **Longstrider** (`natural20/spell/longstrider_spell.py`) | stacked `speed_override` handler adding 10 ft to `Entity.speed()`, concentration 1 h | none |
+| **Enhance Ability** (`enhance_ability_spell.py`) | `select_choice` aspect menu; Bear/Cat register `save_advantage_modifier`, Bull/Fox/Owl register `ability_check_advantage_modifier` (same hooks as Hex / Silvery Barbs), Spider's Climb registers `climb_speed` | Bull's Strength carrying capacity; advantage does not extend to attack rolls |
+| **Goodberry** (`goodberry_spell.py`) | adds 10 `goodberry` consumables (`EffectConsumableItem`, `heal: 1`) to the caster's inventory, shareable via give/loot | the "withers at the end of the day" expiry |
+| **Thaumaturgy** (`thaumaturgy_spell.py`) | `text_input` step describing the trick; logs a `thaumaturgy` event | cosmetic effects stay DM-adjudicated |
+
+Both concentration effects clean up through `dismiss()`, which is also what the
+concentration auto-break (`Battle.start_concentration`) and the spell's own
+`concentration_replaced` path call — note that this passes the **caster**, so
+effects must dismiss themselves on their stored `target` (the pattern these four
+follow).
+
 ### Spells per turn
 
 `Ruleset.spells_per_turn_model()` sets the limit, and `natural20/utils/spell_requirements.py` `spells_this_turn_issue` enforces it from `SpellAction.can_cast`. Each action or bonus-action cast is recorded in the turn state as `casted_spells` (level and resource).

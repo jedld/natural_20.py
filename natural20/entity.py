@@ -1,5 +1,6 @@
 from natural20.die_roll import DieRoll
 from natural20.exceptions import GameLoopControl
+from natural20 import undo as _undo
 import math
 import pdb
 import re
@@ -56,8 +57,11 @@ class Entity(EntityStateEvaluator, Notable):
         self.effects = {}
         self.grapples = []
         self.grappling = []
-        self.flying = False
-        self.altitude_ft = 0.0
+        # flying / altitude_ft are properties that snapshot themselves into
+        # the open undo transaction (see the properties defined below); the
+        # backing values are stored in _flying / _altitude_ft.
+        self._flying = False
+        self._altitude_ft = 0.0
         self.casted_effects = []
         self.death_fails = 0
         self.death_saves = 0
@@ -109,6 +113,8 @@ class Entity(EntityStateEvaluator, Notable):
             for skill in skills:
                 setattr(self, f"{skill}_mod", self.make_skill_mod_function(skill, ability))
                 setattr(self, f"{skill}_check", self.make_skill_check_function(skill))
+        # Journal-aware containers for the takeback system (natural20.undo).
+        _undo.instrument_entity(self)
 
     def backstory(self):
         return self.properties.get('backstory', '')
@@ -147,6 +153,7 @@ class Entity(EntityStateEvaluator, Notable):
 
     def set_inspiration(self, value: bool) -> bool:
         """Grant or clear the Inspiration / Heroic Inspiration token."""
+        _undo.save_attrs(self, 'inspiration')
         flag = bool(value)
         had = self.has_inspiration()
         self.inspiration = flag
@@ -239,6 +246,26 @@ class Entity(EntityStateEvaluator, Notable):
         if creature_type in ('construct', 'undead', 'ooze', 'elemental'):
             return False
         return True
+
+    # -- self-journaling flight state (takeback system) -------------------
+
+    @property
+    def flying(self):
+        return self.__dict__.get('_flying', False)
+
+    @flying.setter
+    def flying(self, value):
+        _undo.save_attrs(self, '_flying')
+        self._flying = value
+
+    @property
+    def altitude_ft(self):
+        return self.__dict__.get('_altitude_ft', 0.0)
+
+    @altitude_ft.setter
+    def altitude_ft(self, value):
+        _undo.save_attrs(self, '_altitude_ft')
+        self._altitude_ft = value
 
     def profile_image(self):
         return self.properties.get('profile_image') or self.token_image()
@@ -346,6 +373,7 @@ class Entity(EntityStateEvaluator, Notable):
         if effect is None:
             raise ValueError("effect cannot be None")
 
+        _undo.save_attrs(self, 'concentration')
         if self.concentration:
             self.dismiss_effect(self.concentration)
         self.concentration = effect
@@ -1103,6 +1131,7 @@ class Entity(EntityStateEvaluator, Notable):
         return self._temp_hp_source
 
     def grant_temp_hp(self, amount, source=None, effect=None):
+        _undo.save_attrs(self, '_temp_hp', '_temp_hp_source')
         if self.class_feature('swarm'):
             return self._temp_hp
 
@@ -1131,6 +1160,7 @@ class Entity(EntityStateEvaluator, Notable):
         return self._temp_hp
 
     def clear_temp_hp(self, effect=None):
+        _undo.save_attrs(self, '_temp_hp', '_temp_hp_source')
         if effect is not None and self._temp_hp_source is not None and self._temp_hp_source != effect:
             return
 
@@ -1458,6 +1488,8 @@ class Entity(EntityStateEvaluator, Notable):
 
     def make_dead(self, battle=None, cause=None):
         if not self.dead():
+            _undo.save_attrs(self, 'death_fails', 'death_saves', 'flying',
+                             'altitude_ft', '_granted_flight', 'concentration')
             # If this entity is configured for a phase transition (e.g. a
             # multi-form boss), attempt the morph instead of dying outright.
             if self._maybe_phase_transition(battle=battle):
@@ -1693,6 +1725,7 @@ class Entity(EntityStateEvaluator, Notable):
 
     def make_unconscious(self):
         if not self.unconscious() and not self.dead():
+            _undo.save_attrs(self, 'flying', 'altitude_ft', 'concentration')
             self.drop_grapple()
             self.event_manager.received_event({ 'source': self, 'event': 'unconscious' })
             # print(f"{self.name} is unconscious.")
@@ -2312,6 +2345,7 @@ class Entity(EntityStateEvaluator, Notable):
 
     def fly(self):
         if self.fly_speed():
+            _undo.save_attrs(self, 'flying', 'altitude_ft', '_granted_flight')
             self.flying = True
 
     def can_hover(self) -> bool:
@@ -2379,6 +2413,7 @@ class Entity(EntityStateEvaluator, Notable):
         return base
 
     def land(self):
+        _undo.save_attrs(self, 'flying', 'altitude_ft')
         self.flying = False
         self.altitude_ft = 0.0
     
@@ -2556,6 +2591,18 @@ class Entity(EntityStateEvaluator, Notable):
                                        disadvantage=disadvantage,
                                        battle=battle)
         value = float(roll.result()) + self.ability_scores.get('dex') / 100.0
+        # Generic ``initiative_dice`` effects (Gift of Alacrity): extra dice
+        # added to the initiative result.
+        try:
+            extra_dice = self.eval_effect('initiative_dice', {'stacked': True, 'value': []})
+        except Exception:
+            extra_dice = []
+        for die in (extra_dice or []):
+            try:
+                value += int(DieRoll.roll(str(die), description="initiative_bonus",
+                                          entity=self, battle=battle).result())
+            except Exception:
+                continue
         if battle:
             battle.event_manager.received_event({ "source": self,
                                      "event": "initiative",
@@ -2656,6 +2703,7 @@ class Entity(EntityStateEvaluator, Notable):
     
     def drop_concentration(self):
         if self.concentration:
+            _undo.save_attrs(self, 'concentration')
             self.session.event_manager.received_event({
                     'source': self, 'event': 'concentration_end',
                     'effect': self.concentration})
@@ -2745,9 +2793,10 @@ class Entity(EntityStateEvaluator, Notable):
                 if matches(f):
                     removed_effects.append(f)
 
-            effect.source.casted_effects = [
+            kept_casts = [
                 f for f in effect.source.casted_effects if not matches(f)
             ]
+            _undo.replace_contents(effect.source.casted_effects, kept_casts)
 
         dismiss_count = 0
 
@@ -2761,14 +2810,14 @@ class Entity(EntityStateEvaluator, Notable):
                 else:
                     kept.append(f)
             new_effects[key] = kept
-        self.effects = new_effects
+        _undo.replace_contents(self.effects, new_effects)
 
         new_entity_event_hooks = {}
         for key, value in self.entity_event_hooks.items():
             delete_hooks = [f for f in value if matches(f)]
             dismiss_count += len(delete_hooks)
             new_entity_event_hooks[key] = [f for f in value if f not in delete_hooks]
-        self.entity_event_hooks = new_entity_event_hooks
+        _undo.replace_contents(self.entity_event_hooks, new_entity_event_hooks)
 
         # call the dismiss hooks (once per distinct entry)
         seen = []
@@ -2808,6 +2857,16 @@ class Entity(EntityStateEvaluator, Notable):
             return None
 
     def reset_turn(self, battle):
+        # Turn boundary half #2 (resource refresh): journaled with the
+        # start-turn anchor token so rewind_to_turn_start stops here and
+        # the combatant is left ready-to-act (see natural20.undo).
+        token = ('turn', id(battle), int(getattr(battle, 'turn_seq', 0) or 0))
+        with _undo.transaction(kind='turn_boundary', label='reset_turn',
+                               actor=self, token=token, battle=battle,
+                               force=True):
+            return self._reset_turn_inner(battle)
+
+    def _reset_turn_inner(self, battle):
         entity_state = battle.entity_state_for(self)
         if not entity_state:
             raise ValueError("entity has not been added to the battle yet")
@@ -3028,14 +3087,14 @@ class Entity(EntityStateEvaluator, Notable):
                 expired.append(entry_effect)
         for entry_effect in expired:
             if isinstance(entry_effect, str):
-                self.effects = {
+                _undo.replace_contents(self.effects, {
                     k: [f for f in v if f.get('effect') != entry_effect]
                     for k, v in self.effects.items()
-                }
+                })
             else:
                 self.dismiss_effect(entry_effect)
 
-        self.entity_event_hooks = {k: [f for f in value if not f.get('expiration') or f['expiration'] > self.session.game_time] for k, value in self.entity_event_hooks.items()}
+        _undo.replace_contents(self.entity_event_hooks, {k: [f for f in value if not f.get('expiration') or f['expiration'] > self.session.game_time] for k, value in self.entity_event_hooks.items()})
 
         delete_casted_effects = [f for f in self.casted_effects if f.get('expiration') and f['expiration'] <= self.session.game_time]
         for effect in delete_casted_effects:
@@ -4720,6 +4779,7 @@ class Entity(EntityStateEvaluator, Notable):
                 self.statuses.remove(status)
 
     def make_stable(self):
+        _undo.save_attrs(self, 'death_fails', 'death_saves')
         if 'stable' not in self.statuses:
             self.statuses.append("stable")
         self.death_fails = 0
@@ -4727,6 +4787,7 @@ class Entity(EntityStateEvaluator, Notable):
 
     def make_conscious(self):
         from natural20.utils.death_info import clear_downed
+        _undo.save_attrs(self, 'concentration')
         clear_downed(self)
         if 'unconscious' in self.statuses:
             self.statuses.remove("unconscious")
@@ -4774,6 +4835,7 @@ class Entity(EntityStateEvaluator, Notable):
         if self.dead():
             return
 
+        _undo.save_attrs(self, 'death_saves', 'death_fails')
         if self.class_feature('swarm'):
             return
 
@@ -4842,6 +4904,7 @@ class Entity(EntityStateEvaluator, Notable):
         return dark
 
     def death_saving_throw(self, battle=None):
+        _undo.save_attrs(self, 'death_saves', 'death_fails', 'concentration')
         advantages, disadvantages = [], []
         if self.has_effect('death_save_advantage_modifier'):
             adv_mod, dis_mod = self.eval_effect('death_save_advantage_modifier', {

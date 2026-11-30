@@ -66,6 +66,34 @@ class Session:
         self._init_ruleset()
         self._load_all_maps(self.game_properties)
         self._register_progression_listeners()
+        # Takeback journal (natural20.undo): campaign knob
+        # ``undo: {enabled, limit}`` in game.yml; a fresh session = fresh journal.
+        from natural20 import undo as _undo
+        _undo.configure_from_session(self)
+        # Deterministic dice base seed: campaign ``dice_seed`` in game.yml
+        # (an integer, or ``auto`` for a random-but-fixed-per-boot base).
+        # When unset the engine does not reseed at turn boundaries, keeping
+        # the global RNG stream continuous (legacy / test behaviour). The
+        # webapp enables it by default for real play. Battle starts combine
+        # this seed with round/turn numbers to reseed the RNG at turn start.
+        try:
+            raw_seed = (self.game_properties or {}).get('dice_seed')
+        except (AttributeError, TypeError):
+            raw_seed = None
+        if raw_seed is None:
+            self.dice_seed = None
+        elif raw_seed is False or str(raw_seed).strip().lower() in (
+                'none', 'off', 'no', 'false', ''):
+            self.dice_seed = None
+        elif raw_seed is True or str(raw_seed).strip().lower() in (
+                'auto', 'random', 'yes', 'on'):
+            import os as _os
+            self.dice_seed = int.from_bytes(_os.urandom(4), 'little')
+        else:
+            try:
+                self.dice_seed = int(raw_seed)
+            except (TypeError, ValueError):
+                self.dice_seed = None
 
     def _init_ruleset(self):
         """Load campaign-scoped ruleset from ``game.yml`` (default ``5e-2014``)."""
@@ -191,6 +219,10 @@ class Session:
 
     # Convenience helpers for registry usage
     def register_entity(self, entity):
+        # Choke point every runtime entity passes through: make its mutable
+        # state journal-aware for the takeback system (natural20.undo).
+        from natural20 import undo as _undo
+        _undo.instrument_entity(entity)
         return self.entity_registry.register(entity)
 
     def uid_for(self, entity):
@@ -425,6 +457,8 @@ class Session:
         return self.settings[k]
 
     def increment_game_time(self, seconds=6):
+        from natural20 import undo as _undo
+        _undo.save_attrs(self, 'game_time')
         self.game_time += seconds
         from natural20.utils.monster_traits import tick_session_misty_escapes
         tick_session_misty_escapes(self)

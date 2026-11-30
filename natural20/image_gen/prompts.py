@@ -462,6 +462,116 @@ _SPELL_VISUAL_HINTS: dict[str, str] = {
     "defensive_cast": (
         "arcane ward shield glyph with radiant barrier rim and bulwark sparkles"
     ),
+    "levitate": (
+        "floating figure hovering above the ground with upward motion swirls, "
+        "levitation spell glyph"
+    ),
+    "greater_restoration": (
+        "golden healing light breaking a shattered stone chain and withered curse "
+        "glyph, restoration radiance"
+    ),
+    "mass_cure_wounds": (
+        "cluster of glowing golden wound-healing sigils with multiple heart and "
+        "restoration lights rising together"
+    ),
+    "etherealness": (
+        "translucent ghostly figure fading between planes, soft blue-violet "
+        "ethereal mist veil"
+    ),
+    "life_transference": (
+        "twin figures linked by a glowing red life-thread between their hearts, "
+        "shared vitality glyph"
+    ),
+    "scatter": (
+        "circle of adventurers dispersed into separate swirling teleport vortexes, "
+        "group teleportation runes"
+    ),
+    "gift_of_alacrity": (
+        "gleaming d20 die wreathed in golden speed streaks and lightning wisps, "
+        "fortune and swiftness glyph"
+    ),
+    "raulothims_psychic_lance": (
+        "sharp violet psychic lance of shimmering mind energy thrust from a "
+        "dragon-eyed silhouette, telepathic beam"
+    ),
+    "ethereal": (
+        "translucent ghostly silhouette drifting in soft blue-violet mist, "
+        "phase-shifted state"
+    ),
+    "restrained": (
+        "bound figure wrapped in thick glossy straps and cords, restraint glyph"
+    ),
+    "fly_spell": (
+        "pair of glowing feathered wings with upward wind swirls, flight buff glyph"
+    ),
+    "longstrider": (
+        "large boot with trailing speed streaks and long footprints, "
+        "swift-stride enchantment glyph"
+    ),
+    "enhance_ability": (
+        "glowing animal totem silhouettes of bear, bull, cat and owl around "
+        "an upward ability arrow, boon glyph"
+    ),
+    "goodberry": (
+        "handful of plump gray-green magical berries with soft green "
+        "nourishment glow"
+    ),
+    "thaumaturgy": (
+        "small magical trick glyphs: puffed sound waves, flickering colored "
+        "flame and tiny sparks from an open palm"
+    ),
+    "aid": (
+        "radiant golden column of light over upraised shield and spear, "
+        "hardened resolve glyph"
+    ),
+    "charm_person": (
+        "soft pink heart-shaped enchantment glow drifting toward a listening "
+        "silhouette, charm glyph"
+    ),
+    "command": (
+        "authoritative outstretched hand with a bold resonating word-ring, "
+        "obedience glyph"
+    ),
+    "dissonant_whispers": (
+        "overlapping jagged whisper ribbons in discordant violet and green "
+        "around a troubled mind glyph"
+    ),
+    "entangle": (
+        "twisted thorned vines and roots bursting from the ground binding "
+        "a struggling silhouette, snare glyph"
+    ),
+    "find_steed": (
+        "summoning circle with a glowing spectral horse rising in silver "
+        "mist, bonded mount glyph"
+    ),
+    "moonbeam": (
+        "pale moonlit pillar descending through night sky onto a silver "
+        "rune circle, moonlight glyph"
+    ),
+    "see_invisibility": (
+        "wide eye revealing translucent outlined figures behind glassy "
+        "spectacles, true-sight glyph"
+    ),
+    "shillelagh": (
+        "gnarled wooden club wrapped in faint green druidic light and oak "
+        "leaves, enchanted cudgel glyph"
+    ),
+    "speak_with_animals": (
+        "open hand beside an attentive deer and owl with shared speech "
+        "spark between them, beast-speech glyph"
+    ),
+    "thorn_whip": (
+        "coiled barbed vine lashed from a druid's hand with flying green "
+        "sparks, thorn lash glyph"
+    ),
+    "zone_of_truth": (
+        "shimmering circular ward boundary with a glowing scale and open "
+        "mouth glyph inside, truth zone glyph"
+    ),
+    "emboldening_bond": (
+        "linked golden rings forming a triangle with radiant spark between them, "
+        "bonded allies glyph"
+    ),
 }
 
 _FIRE_SPELL_SLUGS = frozenset(
@@ -602,6 +712,38 @@ _ACTION_VISUAL_HINTS: dict[str, str] = {
     "dancing_weapon_catch": (
         "open gauntlet hand catching a glowing floating sword"
     ),
+    "emboldening_bond": (
+        "three linked golden rings with radiant spark between them, bonded "
+        "allies blessing symbol"
+    ),
+    "balm_of_peace": (
+        "soft golden dove silhouette over a radiating calm light halo with "
+        "healing sparkles, soothing divine burst"
+    ),
+    "mantle_of_inspiration": (
+        "glowing bardic mantle cloak unfurling with violet inspire sparkles "
+        "and temporary hit-point shield glow"
+    ),
+    "beguiling_magic": (
+        "enchanted heart pierced by a small pink arrow inside a shimmer of "
+        "charm spell sparkles"
+    ),
+    "horizon_shift": (
+        "twilight horizon line with a teleporting figure blinking along it, "
+        "fading footsteps and dusk gradient"
+    ),
+    "ethereal_step": (
+        "figure stepping sideways into a soft blue-violet mist veil, "
+        "phase-door silhouette"
+    ),
+    "detect_portal": (
+        "glowing magical portal ring revealed by a scanning arc of divination "
+        "light, eye glyph"
+    ),
+    "planar_warrior": (
+        "astral-blue force energy wreathing a warrior's weapon strike, "
+        "planar distortion slash glyph"
+    ),
 }
 
 _ARMOR_TORSO = (
@@ -736,6 +878,15 @@ _ITEM_VISUAL_HINTS: dict[str, str] = {
     "tavern_room_key_4": "brass inn key with oval wooden fob",
     "tavern_suite_key": "heavy ornate iron inn suite key with gold inlay",
     "tavern_safe_key": "heavy iron strongbox key",
+    "amulet": "gold amulet pendant on a chain with a small engraved holy symbol",
+    "wand_of_web": (
+        "ornate wand tipped with a sticky spider web of silk threads, "
+        "web spell motif"
+    ),
+    "sovereign_glue": (
+        "open ceramic jar of thick golden adhesive with a dripping wooden "
+        "dipper, strong glue"
+    ),
 }
 
 
@@ -1059,12 +1210,18 @@ def race_background_prompt(
     """
     resolved = _resolve_profile(profile)
     race_bit = race.replace("_", " ")
+    hint = _RACE_BACKGROUND_HINTS.get(race, "")
     mood_bit = clip_word_limit(theme, 10) if theme else ""
-    return fit_clip_prompt(
+    parts = [
         f"Epic fantasy background for D&D {race_bit} race",
-        f"Themed atmosphere representing {race_bit} heritage",
-        resolved.scene_backdrop("dungeon"),
-        f"Mood: {mood_bit}" if mood_bit else "",
+        hint or f"Themed atmosphere representing {race_bit} heritage",
+    ]
+    if not hint:
+        parts.append(resolved.scene_backdrop("dungeon"))
+    if mood_bit:
+        parts.append(f"Mood: {mood_bit}")
+    return fit_clip_prompt(
+        *parts,
         "No readable text, no characters, no UI, painterly 16:9, cinematic lighting",
         max_words=70,
     )
@@ -1118,3 +1275,24 @@ _CLASS_BACKGROUND_HINTS: dict[str, str] = {
 def class_background_visual_hint(character_class: str) -> str:
     """Return a short visual hint for a specific class background."""
     return _CLASS_BACKGROUND_HINTS.get(character_class, "")
+
+
+# Visual hints for race backdrops (character builder + sheet headers).
+_RACE_BACKGROUND_HINTS: dict[str, str] = {
+    "human": "well-worn crossroads waystone under a wide open sky, bannered hilltop village beyond",
+    "elf": "moonlit ancient forest with silver-barked trees and delicate tree-top walkways",
+    "dwarf": "torch-lit mountain hall with carved stone pillars and glowing forge forges",
+    "halfling": "cozy round-doored hobbit-style burrow gardens with rolling green hills",
+    "dragonborn": "great hall with draconic carved pillars and a distant smoking volcanic peak",
+    "gnome": "whimsical tiny workshop nestled among oversized mushrooms and clockwork trinkets",
+    "half_orc": "rough-hewn war camp banners against stark grey mountains at dusk",
+    "tiefling": "crimson-lit cavern city with basalt arches and curling infernal sigils",
+    "goliath": "wind-scoured high mountain plateau with stone shrine circles above the clouds",
+    "tabaxi": "moonlit jungle rooftops and climbing ropes strung between ancient temple spires",
+    "kender": "quirky wanderer's camp full of curious collected trinkets under friendly stars",
+    "air_genasi": "swirling cloud vortices and dancing wind spirits above windswept highland peaks, floating motes and pale lightning",
+    "earth_genasi": "living stone and crystal veins forming a looming earthen figure amid canyon mesas",
+    "fire_genasi": "flame-haired silhouette of ember and magma glowing against an obsidian volcanic field",
+    "custom_lineage": "artificer's creation chamber, glowing runic sigils etched into brass and stone around a crafted humanoid figure of clay and metal",
+    "genasi": "elemental convergence circle where wind, ember, stone and wave spirits swirl together",
+}

@@ -166,8 +166,26 @@ def _build_spell_class_registry():
     from natural20.spell.healing_spirit_spell import HealingSpiritSpell
     from natural20.spell.rune_strike_spell import RuneStrikeSpell
     from natural20.spell.investiture_of_flame_spell import InvestitureOfFlameSpell
+    from natural20.spell.levitate_spell import LevitateSpell
+    from natural20.spell.life_transference_spell import LifeTransferenceSpell
+    from natural20.spell.greater_restoration_spell import GreaterRestorationSpell
+    from natural20.spell.mass_cure_wounds_spell import MassCureWoundsSpell
+    from natural20.spell.etherealness_spell import EtherealnessSpell
+    from natural20.spell.scatter_spell import ScatterSpell
+    from natural20.spell.gift_of_alacrity_spell import GiftOfAlacritySpell
+    from natural20.spell.raulothims_psychic_lance_spell import RaulothimsPsychicLanceSpell
+    from natural20.spell.longstrider_spell import LongstriderSpell
+    from natural20.spell.enhance_ability_spell import EnhanceAbilitySpell
+    from natural20.spell.goodberry_spell import GoodberrySpell
+    from natural20.spell.thaumaturgy_spell import ThaumaturgySpell
     # Import action modules so Battle.commit sees their apply() hooks.
     from natural20.actions import flame_line_action  # noqa: F401
+    from natural20.actions import emboldening_bond_action  # noqa: F401
+    from natural20.actions import balm_of_peace_action  # noqa: F401
+    from natural20.actions import mantle_of_inspiration_action  # noqa: F401
+    from natural20.actions import beguiling_magic_action  # noqa: F401
+    from natural20.actions import horizon_walker_actions  # noqa: F401
+    from natural20.actions import detect_portal_action  # noqa: F401
     from natural20.spell.seeming_spell import SeemingSpell
     from natural20.spell.summon_spirit_spell import SummonSpiritSpell
     from natural20.spell.utility_spells import (
@@ -363,6 +381,18 @@ def _build_spell_class_registry():
         'RuneStrikeSpell': RuneStrikeSpell,
         'InvestitureOfFlameSpell': InvestitureOfFlameSpell,
         'SummonFiendSpell': SummonSpiritSpell,
+        'LevitateSpell': LevitateSpell,
+        'LifeTransferenceSpell': LifeTransferenceSpell,
+        'GreaterRestorationSpell': GreaterRestorationSpell,
+        'MassCureWoundsSpell': MassCureWoundsSpell,
+        'EtherealnessSpell': EtherealnessSpell,
+        'ScatterSpell': ScatterSpell,
+        'GiftOfAlacritySpell': GiftOfAlacritySpell,
+        'RaulothimsPsychicLanceSpell': RaulothimsPsychicLanceSpell,
+        'LongstriderSpell': LongstriderSpell,
+        'EnhanceAbilitySpell': EnhanceAbilitySpell,
+        'GoodberrySpell': GoodberrySpell,
+        'ThaumaturgySpell': ThaumaturgySpell,
     }
     return spell_classes
 

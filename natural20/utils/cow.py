@@ -9,8 +9,13 @@ class CopyOnWriteDict(MutableMapping):
     # internal
     def _detach(self) -> None:
         if self._shared:
+            # First write on a shared template: capture the pre-detach state
+            # for undo, and journal the detached private copy.
+            from natural20 import undo as _undo
+            _undo.save_attrs(self, '_data', '_shared')
             self._data = dict(self._data)
             self._shared = False
+            self._data = _undo.journalize(self._data)
 
     # Mapping protocol
     def __getitem__(self, key: Any) -> Any:
@@ -65,8 +70,11 @@ class CopyOnWriteList(MutableSequence):
     # internal
     def _detach(self) -> None:
         if self._shared:
+            from natural20 import undo as _undo
+            _undo.save_attrs(self, '_data', '_shared')
             self._data = list(self._data)
             self._shared = False
+            self._data = _undo.journalize(self._data)
 
     # Sequence protocol
     def __getitem__(self, index: int) -> Any:
