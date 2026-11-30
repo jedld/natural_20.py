@@ -206,7 +206,17 @@ class Chest(Object):
             action = result.get('action')
 
             if action == 'store':
-                self.store(result.get('battle'), result.get('source'), result.get('target'), result.get('items'))
+                rejections = self.store(result.get('battle'), result.get('source'),
+                                        result.get('target'), result.get('items')) or []
+                for rejection in rejections:
+                    item_name = rejection.get('item') or 'that item'
+                    try:
+                        definition = self.session.load_thing(item_name) or {}
+                    except Exception:
+                        definition = {}
+                    label = definition.get('name') or item_name
+                    results.append(self.toast_message(
+                        entity, f"Cannot store {label}: {rejection.get('reason')}"))
             elif action == 'loot':
                 self.transfer(result.get('battle'), result.get('source'), result.get('target'), result.get('items'))
             elif action == 'open':

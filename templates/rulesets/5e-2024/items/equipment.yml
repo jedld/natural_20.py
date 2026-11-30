@@ -1,0 +1,11 @@
+# SRD 5.2.1 (2024) equipment deltas, merged onto templates/items/equipment.yml.
+# Only 2024-specific entries belong here.
+# Firearm Bullets: SRD 5.2.1 Adventuring Gear ("Firearm Bullets, 10, Pouch,
+# 2 lb., 3 GP") -> modeled per bullet like arrows/bolts (0.3 GP, 0.2 lb each).
+---
+bullets:
+  cost: 0.3
+  name: Bullets
+  flavor_text: "Lead balls and powder for firearms, loaded by hand one shot at a time."
+  type: ammunition
+  weight: 0.2

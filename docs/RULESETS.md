@@ -41,6 +41,16 @@ When `ruleset: 5e-2024`, YAML resolution order is:
 
 Missing overlay files fall back to 2014 templates (with no hard error).
 
+**Item tables are edition-split.** `templates/items/weapons.yml` is kept exactly
+SRD 5.1 (2014) — e.g. dagger 1 lb., spear 3 lb., warhammer 2 lb., lance 1d12,
+trident/war_pick without Versatile (SRD 5.1 pp. 65-66). Every SRD 5.2.1 item
+difference goes in the overlay files `templates/rulesets/5e-2024/items/weapons.yml`
+/ `equipment.yml` as a delta only: masteries, stat changes (warhammer 5 lb.,
+lance 1d10 Heavy/Two-Handed, trident 1d8/1d10 Versatile, war_pick Versatile
+1d10 — SRD 5.2.1 pp. 90-91), and 2024-only entries (musket, pistol, bullets).
+Overlay list values replace the base list wholesale, so a `properties:` delta
+must repeat the base properties it keeps. Tests: `tests/test_srd_item_rulesets.py`.
+
 **Per-character race edition.** A sheet with `race_edition: 5e-2024` loads its race from `templates/rulesets/5e-2024/races/` even when the campaign runs another ruleset. For example, a 2024 gnome imported from D&D Beyond into a 2014 campaign keeps Gnomish Cunning (`save_advantage`) and its lineage `spells`.
 
 **2024 Ranger and Human.** The ranger overlay casts from level 1 with half-caster slots rounding up (`spellcasting.progression: half_round_up`), and has the 2024 progression: Favored Enemy as free Hunter's Mark casts, Deft Explorer, Roving (+10 ft speed unless in heavy armor), Expertise and Tireless (temporary HP action, and a short rest removes one Exhaustion level). Subclasses go under `subclasses.<name>` keyed by `ranger_archetype`. The Gloom Stalker ships in the `players_handbook_2024` pack. The 2024 Human has no ability bonuses and gets Heroic Inspiration after each long rest (`inspiration_on_long_rest`). The D&D Beyond importer rounds single-class half-caster levels up (2014 rangers and paladins get no slots at level 1) and also rounds them up for multiclass characters in 2024 campaigns.
