@@ -1,5 +1,8 @@
-# SRD 5.2 weapon mastery overlays (merged onto templates/items/weapons.yml).
-# Mastery values from System Reference Document 5.2 (CC BY 4.0).
+# SRD 5.2.1 (2024) weapon overlays, merged onto templates/items/weapons.yml
+# (the SRD 5.1 / 2014 base table). Only 2024 DELTAS belong here: masteries,
+# damage/property/weight changes, and weapons that only exist in SRD 5.2.1.
+# Mastery values and stat changes from System Reference Document 5.2.1
+# (CC BY 4.0), Weapons tables, SRD 5.2.1 pp. 90-91.
 ---
 battleaxe:
   weapon_mastery:
@@ -93,12 +96,23 @@ shortsword:
 trident:
   damage: 1d8
   damage_2: 1d10
+  # SRD 5.2.1 p. 91: Trident gains Versatile (1d10); list full properties
+  # because overlay lists replace the base list on merge.
+  properties:
+    - thrown
+    - versatile
   weapon_mastery:
     - topple
 warhammer:
+  # SRD 5.2.1 p. 91: Warhammer weighs 5 lb. (SRD 5.1 p. 66: 2 lb.).
+  weight: 5
   weapon_mastery:
     - push
 war_pick:
+  # SRD 5.2.1 p. 91: War Pick gains Versatile (1d10).
+  damage_2: 1d10
+  properties:
+    - versatile
   weapon_mastery:
     - sap
 whip:
@@ -116,3 +130,55 @@ heavy_crossbow:
 longbow:
   weapon_mastery:
     - slow
+# --- Weapons that only exist in SRD 5.2.1 (2024) — SRD 5.2.1 p. 91.
+# Firearms use the shared ammunition machinery (see heavy_crossbow);
+# ammo comes from `bullets` in this ruleset's items/equipment.yml.
+musket:
+  ammo: bullets
+  cost: 500
+  damage: 1d12
+  damage_type: piercing
+  meta:
+    noise_source: 10
+    noise_target: 10
+  modifiers: null
+  name: Musket
+  flavor_text: "A long gun that spits lead with a thunderclap, trained for over a minute at a time."
+  proficiency_type:
+    - martial
+  properties:
+    - loading
+    - ammunition
+    - ranged
+    - two_handed
+  range: 40
+  range_max: 120
+  subtype: weapon
+  type: ranged_attack
+  weapon_mastery:
+    - slow
+  weight: 10
+pistol:
+  ammo: bullets
+  cost: 250
+  damage: 1d10
+  damage_type: piercing
+  meta:
+    noise_source: 10
+    noise_target: 10
+  modifiers: null
+  name: Pistol
+  flavor_text: "A hand gun with a stopcock flame, single-shot and slow to reload."
+  proficiency_type:
+    - martial
+  properties:
+    - loading
+    - ammunition
+    - ranged
+  range: 30
+  range_max: 90
+  subtype: weapon
+  type: ranged_attack
+  weapon_mastery:
+    - vex
+  weight: 3
