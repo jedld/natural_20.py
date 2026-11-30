@@ -1,3 +1,7 @@
+# Base weapon table = SRD 5.1 (2014 rules), weights/damage per SRD 5.1 pp. 65-66.
+# 2024 (SRD 5.2.1) differences — masteries, stat deltas, firearms — live in
+# templates/rulesets/5e-2024/items/weapons.yml and are merged automatically
+# when the campaign's game.yml sets `ruleset: 5e-2024`.
 ---
 battleaxe:
   cost: 10
@@ -40,7 +44,7 @@ dagger:
     range: 20
     range_max: 60
   type: melee_attack
-  weight: 10
+  weight: 1
 quarterstaff:
   cost: 2sp
   damage: 1d6
@@ -185,7 +189,7 @@ handaxe:
     range: 20
     range_max: 60
   type: melee_attack
-  weight: 10
+  weight: 2
 javelin:
   cost: 5sp
   damage: 1d6
@@ -276,7 +280,7 @@ light_crossbow:
   range_max: 320
   subtype: weapon
   type: ranged_attack
-  weight: 2
+  weight: 5
 light_hammer:
   cost: 2
   damage: 1d4
@@ -415,7 +419,7 @@ shortsword:
   range: 5
   subtype: weapon
   type: melee_attack
-  weight: 3
+  weight: 2
 shortbow:
   ammo: arrows
   cost: 25
@@ -459,7 +463,7 @@ spear:
     range: 20
     range_max: 60
   type: melee_attack
-  weight: 2
+  weight: 3
 torch:
   cost: 0
   damage: "1"
@@ -538,6 +542,7 @@ warhammer:
   range: 5
   subtype: weapon
   type: melee_attack
+  weight: 2
 mace:
   cost: 5
   damage: 1d6
@@ -567,12 +572,12 @@ morningstar:
   flavor_text: A spiked head bristling like a cruel star, made to punch through mail.
   proficiency_type:
     - martial
-  properties:
-    - versatile
+  # SRD 5.1 p. 65: no properties (versatile belongs to the warhammer, not the morningstar).
+  properties: []
   range: 5
   subtype: weapon
   type: melee_attack
-  weight: 2
+  weight: 4
 trident:
   cost: 5
   damage: 1d6
@@ -585,17 +590,17 @@ trident:
   flavor_text: "Three barbed tines on a sailor's shaft, equally useful for fish or foe."
   proficiency_type:
     - simple
+  # SRD 5.1 p. 65: Thrown (range 20/60) only. The 2024 Versatile (1d10)
+  # upgrade lives in templates/rulesets/5e-2024/items/weapons.yml.
   properties:
     - thrown
-    - versatile
   range: 5
   subtype: weapon
   thrown:
     range: 20
     range_max: 60
   type: melee_attack
-  weight: 2
-  weight: 2
+  weight: 4
 club:
   cost: 1sp
   damage: 1d4

@@ -408,8 +408,22 @@ class Object(Entity, Container, EventLoader, Annotatable):
             pickup_object(result.get('source') or entity, self, battle=result.get('battle'), session=session)
             return True
         if action == 'loot':
-            self.transfer(result.get('battle'), result.get('source'), result.get('target'), result.get('items'))
-            return True
+            rejections = self.transfer(result.get('battle'), result.get('source'),
+                                       result.get('target'), result.get('items')) or []
+            # Surface "why did the take fail" (e.g. carrying capacity) as
+            # position toasts instead of silently skipping the transfer.
+            source_entity = result.get('source') or entity
+            toasts = []
+            for rejection in rejections:
+                item_name = rejection.get('item') or 'that item'
+                try:
+                    definition = self.session.load_thing(item_name) or {}
+                except Exception:
+                    definition = {}
+                label = definition.get('name') or item_name
+                toasts.append(self.toast_message(
+                    source_entity, f"Cannot take {label}: {rejection.get('reason')}"))
+            return toasts or True
         elif action.endswith('_check'):
             if entity not in self.check_results:
                 self.check_results[entity] = {}
