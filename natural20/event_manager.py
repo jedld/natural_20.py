@@ -933,6 +933,13 @@ class EventManager:
                 f"{self.show_name(event)} cast {event['spell'].label() if hasattr(event.get('spell'), 'label') else (event['spell'].name if hasattr(event.get('spell'), 'name') else event.get('spell'))} on {self.show_target_name(event)}"
             ),
             'spell_heal': lambda event: self.output_logger.log(f"{self.show_name(event)} cast {event['spell']['name']} on {self.show_target_name(event)} and healed for {event['heal_roll']}={event['heal_roll'].result()} hit points."),
+            'thaumaturgy': lambda event: self.output_logger.log(
+                f"{self.show_name(event)} works thaumaturgy: {event.get('message') or 'a minor magical trick'}."
+            ),
+            'goodberry': lambda event: self.output_logger.log(
+                f"{self.show_name(event)} casts {_spell_label(event.get('spell') or {})} and produces "
+                f"{event.get('count', 10)} nourishing berries."
+            ),
             'save_success': lambda event: self.output_logger.log(f"{self.show_name(event)} succeeded on a {event['save_type']} saving throw against DC {event['dc']} with {event['roll']}={event['roll'].result()}"),
             'save_fail': lambda event: self.output_logger.log(f"{self.show_name(event)} failed on a {event['save_type']} saving throw against DC {event['dc']} with {event['roll']}={event['roll'].result()}"),
             'start_of_combat': start_of_combat,

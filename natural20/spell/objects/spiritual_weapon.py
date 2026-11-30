@@ -82,7 +82,8 @@ class SpiritualWeapon(Entity):
         return False
 
     def reset_turn(self, battle):
-        battle.entities[self] = {
+        from natural20 import undo as _undo
+        battle.entities[self] = _undo.make_battle_state_journalized({
                 'movement': 20,
                 'action': 0,
                 'bonus_action': 0,
@@ -96,7 +97,7 @@ class SpiritualWeapon(Entity):
                 'positions_entered': {},
                 'legendary_actions': 0,
                 'group': self.group
-            }
+            })
 
     def attack_options(self, battle, opportunity_attack=False):
         actions = []

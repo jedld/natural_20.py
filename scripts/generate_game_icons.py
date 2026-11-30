@@ -66,6 +66,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="Also scan equipment pack bundles from items/equipment_packs.yml (default: off)",
     )
     parser.add_argument(
+        "--include-spell-stubs",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Also scan spells.yml catalogue entries whose mechanics are still "
+        "pending; sheets show their icon, so the art is useful (default: off)",
+    )
+    parser.add_argument(
         "--spells",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -266,6 +273,7 @@ def main(argv: list[str] | None = None) -> int:
         force=args.force,
         include_objects=args.item_objects,
         include_packs=args.item_packs,
+        include_spell_stubs=args.include_spell_stubs,
         write_to=args.write_to,
     )
 
@@ -326,6 +334,7 @@ def main(argv: list[str] | None = None) -> int:
         webp_quality=args.webp_quality,
         include_objects=args.item_objects,
         include_packs=args.item_packs,
+        include_spell_stubs=args.include_spell_stubs,
         effect_fallback=args.effect_fallback,
     )
 

@@ -2413,14 +2413,24 @@ enhance_ability:
   label: Enhance Ability
   casting_time: 1:action
   components: [verbal, somatic]
-  description: SRD spell catalog entry (implementation pending).
-  duration: instant
+  description: >-
+    You touch a willing creature and bestow a magical bodily superiority,
+    choosing one of the following animal aspects: Bear's Endurance
+    (advantage on Constitution saving throws), Bull's Strength (advantage
+    on Strength ability checks), Cat's Grace (advantage on Dexterity
+    saving throws), Fox's Cunning (advantage on Intelligence ability
+    checks), Owl's Wisdom (advantage on Wisdom ability checks), or
+    Spider's Climb (climbing speed equal to its walking speed; it can
+    climb without needing to cling).
+  duration: 1h
+  duration_seconds: 3600
   level: 2
   name: Enhance Ability
   range: 30
-  school: abjuration
-  type: utility
-  spell_list_classes: []
+  school: transmutation
+  concentration: true
+  type: buff
+  spell_list_classes: [Druid, Ranger, Cleric, Wizard, Artificer, Bard]
   spell_class: Natural20::EnhanceAbility
 ensnaring_strike:
   label: Ensnaring Strike
@@ -2597,14 +2607,20 @@ goodberry:
   label: Goodberry
   casting_time: 1:action
   components: [verbal, somatic]
-  description: SRD spell catalog entry (implementation pending).
+  description: >-
+    Up to ten special berries appear in your hand. Each of the
+    gray-green berries tastes like a fine meal, and eating one regains 1
+    hit point. A creature that eats a single berry needs no further food
+    or drink for 24 hours. The berries lose their potency if they have
+    left your grasp at the end of the day.
   duration: instant
   level: 1
   name: Goodberry
   range: 30
-  school: abjuration
+  school: transmutation
   type: utility
-  spell_list_classes: []
+  ai_in_combat: false
+  spell_list_classes: [Druid, Ranger]
   spell_class: Natural20::Goodberry
 hail_of_thorns:
   label: Hail of Thorns
@@ -2790,14 +2806,18 @@ longstrider:
   label: Longstrider
   casting_time: 1:action
   components: [verbal, somatic]
-  description: SRD spell catalog entry (implementation pending).
-  duration: instant
+  description: >-
+    You touch a willing creature. For the duration, the target's walking
+    speed increases by 10 feet.
+  duration: 1h
+  duration_seconds: 3600
   level: 1
   name: Longstrider
   range: 30
-  school: abjuration
-  type: utility
-  spell_list_classes: []
+  school: transmutation
+  concentration: true
+  type: buff
+  spell_list_classes: [Druid, Ranger, Artificer, Wizard]
   spell_class: Natural20::Longstrider
 magic_mouth:
   label: Magic Mouth
@@ -3147,15 +3167,23 @@ thaumaturgy:
   label: Thaumaturgy
   ai_in_combat: false
   casting_time: 1:action
-  components: [verbal, somatic]
-  description: SRD spell catalog entry (implementation pending).
-  duration: instant
+  components: [verbal]
+  description: >-
+    You create one of the following minor magical effects within 30 feet
+    of yourself: your voice booms three times as loud as if from a giant
+    for 1 minute; flames flicker and their color changes; an instantaneous
+    harmless sensory effect (a harsh rattle, a gust of dry leaves, the faint
+    cry of a phantom); or phantom vibrating excrescences appear on your
+    body for 1 hour. The louder-voice and excrescence effects do not stack
+    with themselves.
+  duration: 1m
+  duration_seconds: 60
   level: 0
   name: Thaumaturgy
   range: 30
-  school: abjuration
+  school: transmutation
   type: utility
-  spell_list_classes: []
+  spell_list_classes: [Cleric]
   spell_class: Natural20::Thaumaturgy
 thorn_whip:
   label: Thorn Whip
@@ -3907,3 +3935,75 @@ wind_walk:
   ai_in_combat: false
   spell_list_classes: [Druid]
   spell_class: Natural20::WindWalk
+levitate:
+  label: Levitate
+  casting_time: 1:action
+  components: [verbal, somatic, material]
+  material: a small leather loop or a piece of golden wire bent into a cup shape with a long shank on one end
+  description: >-
+    One creature or object of Large size or smaller, not being worn or
+    carried, rises vertically up to 20 feet and remains suspended there for
+    the duration. An unwilling creature that succeeds on a Dexterity saving
+    throw is unaffected. The levitating target can move only by being
+    pushed or pulled while suspended. When the spell ends, the target falls
+    if nothing else holds it up.
+  duration: 10m
+  duration_seconds: 600
+  level: 2
+  name: Levitate
+  range: 60
+  school: transmutation
+  concentration: true
+  type: buff
+  spell_list_classes: [Cleric, Sorcerer, Wizard]
+  spell_class: Natural20::Levitate
+greater_restoration:
+  label: Greater Restoration
+  casting_time: 1:action
+  components: [verbal, somatic, material]
+  material: either a platinum pin or fork a creature is immunized against poison with
+  description: >-
+    You touch a creature and magically reduce the following conditions,
+    removing one of the following (your choice): the target's exhausted
+    condition is reduced by one level, the target is no longer charmed or
+    petrified, all curses currently affecting the target end (including its
+    attunement to a cursed magic item), any effect reducing one of the
+    target's ability scores ends, and any effect reducing its hit point
+    maximum ends.
+  duration: instant
+  level: 5
+  name: Greater Restoration
+  range: touch
+  school: abjuration
+  type: utility
+  hostile: false
+  ai_no_recast: false
+  spell_list_classes: [Bard, Cleric, Druid]
+  spell_class: Natural20::GreaterRestoration
+mass_cure_wounds:
+  label: Mass Cure Wounds
+  casting_time: 1:action
+  components: [verbal, somatic]
+  description: >-
+    A wave of healing energy washes out from a point you can see. Choose
+    up to six creatures in a 30-foot-radius Sphere centered on that point.
+    Each target regains Hit Points equal to 5d8 + your spellcasting ability
+    modifier. This spell has no effect on Undead or Constructs.
+
+    At Higher Levels. When you cast this spell using a spell slot of 6th
+    level or higher, the healing increases by 1d8 for each slot level above
+    5th.
+  duration: instant
+  level: 5
+  upcast: true
+  heal_dice: 5d8
+  heal_dice_per_slot: 1d8
+  aoe_radius: 30
+  max_targets: 6
+  name: Mass Cure Wounds
+  range: 60
+  school: conjuration
+  type: healing
+  hostile: false
+  spell_list_classes: [Bard, Cleric, Druid]
+  spell_class: Natural20::MassCureWounds
