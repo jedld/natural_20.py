@@ -230,11 +230,31 @@ python scripts/generate_game_icons.py --campaign user_levels/wild_sheep_chase \
 | `--optimize` / `--no-optimize` | PNG compress after save (default: on) |
 | `--webp` | Also emit `.webp` siblings (UI still uses `.png` unless templates are updated) |
 | `--only ID` | Limit to one item/spell/action slug (repeatable) |
+| `--include-spell-stubs` | Also scan spells.yml "implementation pending" catalogue rows — sheets still render their icon, so the art is worth generating (default: off) |
 | `--item-size` / `--spell-size` / `--action-size` | Resize output (default 128px) |
 | `--audit-effects` | With `--scan-only`, include runtime `*Effect` class slug audit |
 | `--effect-fallback auto\|copy\|placeholder\|mcp\|none` | Effect icon strategy before MCP (default: `auto`) |
 
 Per-entry YAML overrides: `image_prompt` or `icon_prompt` on the item/spell entry.
+
+### Character sheet / builder backgrounds
+
+Wide header backdrops (1024x576 PNG + WebP) live in
+`webapp/static/assets/{class,race,class_race}_backgrounds/`. The sheet resolves
+them **server-side** (`sheet_background_url` in
+`n20-webapp/webapp/blueprints/helpers/asset_utils.py`; see
+`docs/WEBAPP_BLUEPRINTS.md` → "Character sheet header backgrounds"), so a
+missing file is simply not requested. To fill gaps:
+
+```bash
+python scripts/generate_character_backgrounds.py --race air_genasi custom_lineage
+python scripts/generate_character_backgrounds.py --class monk --combo ranger:air_genasi
+```
+
+Prompts come from `class_background_prompt` / `race_background_prompt` /
+`class_race_background_prompt` (`natural20/image_gen/prompts.py`), with
+per-class hints in `_CLASS_BACKGROUND_HINTS` and per-race hints in
+`_RACE_BACKGROUND_HINTS` — add an entry when a new race ships.
 
 ### Map tile effect icons
 

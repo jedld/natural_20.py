@@ -1446,3 +1446,9 @@ spell_scroll_tongues:
   usable: true
   consumable: true
   weight: 0.05
+amulet:
+  cost: 10
+  name: Amulet
+  flavor_text: A chain-set trinket of your faith, ready to serve as a holy symbol.
+  type: holy_symbol
+  weight: 1

@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections.abc import MutableMapping
 from typing import Any, Iterator, Optional
 
+from natural20.undo import JDict, JList
+
 
 def _uid_for(session, obj: Any) -> Optional[str]:
     if obj is None:
@@ -23,7 +25,9 @@ class EntitiesUIDMap(MutableMapping):
 
     def __init__(self, session, initial: Optional[dict[Any, Any]] = None):
         self._session = session
-        self._uid_to_value: dict[str, Any] = {}
+        # JDict: while an undo transaction is open, the first mutation
+        # snapshots the current contents (see natural20.undo).
+        self._uid_to_value: dict[str, Any] = JDict()
         if initial:
             for k, v in initial.items():
                 uid = _uid_for(session, k) if not isinstance(k, str) else k
@@ -136,8 +140,9 @@ class ObjectsGrid:
         # Bumped on every cell mutation (place / remove / map load). Per-map
         # caches (elevation surface index) rebuild when it changes.
         self._epoch = 0
+        # Each cell is a JList of UIDs so placements/removals are journaled.
         self._grid: list[list[list[str]]] = [
-            [[] for _ in range(height)] for _ in range(width)
+            [JList() for _ in range(height)] for _ in range(width)
         ]
 
     class _Col:
@@ -201,8 +206,10 @@ class TokensGrid:
         self._session = session
         self._w = width
         self._h = height
+        # Columns are JLists: token cell assignment (place / move / remove)
+        # is journaled so undo restores the exact token layer.
         self._grid: list[list[Optional[dict]]] = [
-            [None for _ in range(height)] for _ in range(width)
+            JList([None for _ in range(height)]) for _ in range(width)
         ]
 
     class _Col:

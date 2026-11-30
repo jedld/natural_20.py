@@ -32,6 +32,7 @@ Do **not** add new HTTP routes to `app.py` unless they are bootstrap-only (healt
 | `dm` | `blueprints/dm.py` | `/admin/*`, `/spawn_*`, inventory, `/equipment`, `/item_card`, `/attunement` (attune / end / cancel; `force` is DM-only), `/rest`, audio, entity admin, `/update_resource_pool`, `/update_inspiration`, `/admin/map_sets`, `/admin/map_set/*`, `/admin/sidekick`, `/dm/notes`, `/dm/token_models*` (3D figure uploads/bindings, helper `helpers/token_models.py`; see [VTT_3D.md](VTT_3D.md) → "Token models"), `/admin/illumination`, `/move_entity`, `/delete_entity`, `/undo_delete_entity` (DM Delete-key + Ctrl+Z), `/admin/users` + `/admin/manage_users` (login/role/PC-assignment management, backed by `webapp/user_management.py`), `/dm/battle_script` (GET/POST, DM Console → Battle Scripts tab, `static/battle_scripts.js`; see [BATTLE_SCRIPTS.md](BATTLE_SCRIPTS.md)) | `dm.*` |
 | `edit` | `blueprints/edit.py` | `/edit/session`, `/edit/overlay`, `/edit/move`, `/edit/map_graph`, `/edit/map_graph/layout` (campaign YAML authoring; per-DM-session edit mode) | `edit.*` |
 | `merchant` | `blueprints/merchant.py` | `/merchant`, `/merchant/preview`, `/merchant/trade` | `merchant.*` |
+| `undo` | `blueprints/undo_bp.py` | `/undo/status`, `/undo/history` (DM), `/undo/turn` (DM or the current combatant's controller; 409 while the game loop / a reaction / legendary / bardic window is open), `/undo/last`, `/undo/to` — takeback over the live world state via the `natural20.undo` journal (re-seeds the turn's deterministic dice after a rewind; see [UNDO_SYSTEM.md](UNDO_SYSTEM.md)) | `undo.*` |
 | `client_3d` | `blueprints/client_3d.py` | `/3d` — Three.js VTT sibling (see [VTT_3D.md](VTT_3D.md)) | `client_3d.*` |
 | *(none)* | `blueprints/socketio_handlers.py` | `connect`, `register`, `message`, `disconnect`, `request_effects` | N/A (SocketIO) |
 | `mcp` | `mcp/` package | `POST /mcp` (Streamable HTTP JSON-RPC), `/mcp/manifest`, `/mcp/tools/list`, `/mcp/tools/call` | `mcp.*` |
@@ -98,6 +99,7 @@ This conforms with DnD 5e where movement is measured in feet (5 ft = 1 grid squa
 | Module | Role |
 |---|---|
 | `runtime_state.py` | Lazy getters/setters: `get_current_game()`, `get_socketio()`, `get_event_manager()`, tile/map padding, etc. |
+| `undo_tx.py` | `as_undo_step(label)` decorator: wraps a DM mutation route in one `natural20.undo` transaction so `POST /undo/last` / MCP `dm.undo` can reverse it (endpoint name preserved); ~24 `dm.py` routes use it (see [UNDO_SYSTEM.md](UNDO_SYSTEM.md)) |
 | `auth_utils.py` | `logged_in`, `roles_for_username`, `user_role` |
 | `template_globals.py` | Jinja globals/filters (`t`, `describe_terrain`, `process_action_hash`, …) |
 | `action_utils.py` | Action class resolution (falls back to `class_feature_registry.action_class_named`, so registry-only actions such as `SacredWeaponAction` or `AttackOptionAction` need no extra mapping), battle action helpers |
@@ -412,6 +414,29 @@ combatant finish its turn (mid-turn; never replays `start_turn`/`reset_turn`)
 or goes straight to `next_turn()` (end of turn), checking `battle_ends()`
 first so a reaction-window knockout can still end the fight. Tests:
 `tests/webapp/test_reaction_resume.py`.
+
+### Who may end a turn (`/end_turn`)
+
+`POST /end_turn` ends **whatever turn is current**, so it is authorized twice:
+
+- `blueprints/battle.py::_may_end_turn_for` requires the session user to be a
+  DM (`'dm' in user_role()`) or a controller of the current turn
+  (`template_globals.controller_of`, the same helper `turn.jinja` uses to draw
+  the button, and `_action_tabs.html` gates the action-bar button with the
+  `can_end_turn` context flag computed in `helpers/action_bar.py`). Anyone else
+  gets 403 "It is <name>'s turn."
+- `GameManagement.try_begin_turn_transition()` / `end_turn_transition()` claim
+  a single turn-ending slot around `end_turn()` → `next_turn()` →
+  `schedule_continue_game_loop()`. A repeat click (double-click, retried POST,
+  a second tab) gets 409 "That turn is already ending." instead of skipping the
+  next combatant as well. The claim also fails while a game-loop task is
+  running, unless `_game_loop_task_appears_stale()` says that task is wedged.
+- `/next_turn` (force-advance, DM turn-order panel) is DM-only.
+
+The clients match: `static/engine.js::requestEndTurn` and
+`client-3d/src/main.js::requestEndTurn` keep one request in flight, disable the
+button, and re-render the turn UI from `GET /turn` / a map refresh. Tests:
+`tests/webapp/test_end_turn_authorization.py`.
 
 ## Hybrid controller (`hybrid` kind): build sites
 
@@ -894,6 +919,35 @@ Wiring points:
 
 Tests: `n20-webapp/tests/webapp/test_scripted_battles.py` (arming, once
 bookkeeping, on_battle_end steps, edit-mode suppression + later arming).
+
+## Character sheet header backgrounds
+
+`templates/info.html.jinja` paints a mood background behind the character sheet
+header. The URL is now resolved **server-side** in
+`blueprints/helpers/npc_stat_block.py::render_info_page` via
+`blueprints/helpers/asset_utils.py::sheet_background_url`, which picks the
+first file that actually exists (the page's `data-sheet-background` attribute
+carries the result), probing in order:
+
+- `static/assets/class_race_backgrounds/<class>_<race>.webp` (e.g. `fighter_dwarf.webp`)
+- `static/assets/class_backgrounds/<class>.webp`
+- `static/assets/race_backgrounds/<race>.webp`
+
+Keys come from `class_and_level()[0][0]` / `race()` (spaces → `_`,
+non `[a-z0-9_]` stripped). Because existence is checked on the server, the
+browser never requests a missing image (the old client-side probe chain 404'd
+for every sheet without a combo backdrop). The JS keeps a legacy probe
+fallback only when the attribute is absent. URLs must use the `/assets/...`
+prefix: this app mounts static at `/` (`Flask(static_url_path='/')`), so a
+`/static/...` URL 404s.
+
+Generate missing backdrops with `python scripts/generate_character_backgrounds.py
+--race <name> --class <name> --combo <class>:<race>` (writes 1024x576 PNG +
+WebP pairs; per-race/visual hints live in `_RACE_BACKGROUND_HINTS` /
+`_CLASS_BACKGROUND_HINTS` in `natural20/image_gen/prompts.py`). The character
+builder lists the same folders through
+`GET /character_builder/{class,race,combo}_backgrounds`
+(`blueprints/character.py`).
 
 - `AGENTS.md` — agent orientation, MCP catalogue, battle/spell conventions
 - `docs/PLAYER_INSTRUCTIONS.md` — System One step-by-step player instructions + System One Ready parsing

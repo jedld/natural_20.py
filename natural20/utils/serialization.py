@@ -529,6 +529,15 @@ def register_yaml_handlers():
         yaml.SafeDumper.add_representer(
             cls, lambda dumper, data, tag=tag: dumper.represent_mapping(tag, dict(data.to_dict()))
         )
+    # Undo-journal container subclasses (natural20.undo) serialize exactly
+    # like their plain dict/list/set counterparts.
+    from natural20.undo import JDict, JList, JSet
+    yaml.SafeDumper.add_representer(
+        JDict, lambda dumper, data: dumper.represent_mapping('tag:yaml.org,2002:map', dict(data)))
+    yaml.SafeDumper.add_representer(
+        JList, lambda dumper, data: dumper.represent_sequence('tag:yaml.org,2002:seq', list(data)))
+    yaml.SafeDumper.add_representer(
+        JSet, lambda dumper, data: dumper.represent_set(set(data)))
     yaml.SafeDumper.add_representer(uuid.UUID, represent_uuid)
     yaml.SafeDumper.add_representer(np.ndarray, represent_ndarray)
     yaml.SafeDumper.add_representer(DieRollResult, represent_die_roll_result)

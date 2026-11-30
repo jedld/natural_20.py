@@ -65,9 +65,12 @@ class EffectConsumableItem(Object):
             action.target = target
             return action
 
+        target_types = (self.properties.get('target_types')
+                        or ['allies', 'self'])
         return {
-            'param': [{'type': 'select_target', 'num': 1, 'range': 5,
-                       'target_types': ['allies', 'self']}],
+            'param': [{'type': 'select_target', 'num': 1,
+                       'range': self.properties.get('range', 5),
+                       'target_types': target_types}],
             'next': next_fn,
         }
 
@@ -118,3 +121,15 @@ class EffectConsumableItem(Object):
             if buffs.get('fly_speed') and hasattr(target, 'fly'):
                 target._granted_flight = True
                 target.fly()
+        restraint = self.properties.get('restraint') or {}
+        if restraint:
+            from natural20.effects.glue_restraint_effect import GlueRestraintEffect
+            effect = GlueRestraintEffect(
+                entity, target,
+                escape_dc=int(restraint.get('escape_dc') or 20),
+                escape_skill=restraint.get('escape_skill') or 'athletics',
+                label=self.properties.get('effect_label') or label)
+            duration = restraint.get('duration_seconds')
+            if duration is None:
+                duration = self.properties.get('duration_seconds')
+            effect.apply_to(target, duration=duration)

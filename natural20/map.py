@@ -180,6 +180,9 @@ class Map(SerializableObject):
             self._trigger_after_setup()
             self._setup_hazard_zones()
         self._compute_lights()
+        # Journal the per-map mutable lists for the takeback system.
+        from natural20 import undo as _undo
+        _undo.instrument_map(self)
 
     def _setup_hazard_zones(self):
         """Group placed hazard tiles (lava) into shared ticking zones.

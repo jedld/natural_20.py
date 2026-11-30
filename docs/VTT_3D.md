@@ -87,7 +87,7 @@ Gameplay APIs are unchanged: `POST /action`, `GET /path`, `GET /target`, `GET /a
 
 ### Socket.IO
 
-Same default namespace `/` and `message` types as the 2D client (`refresh_map`, `refresh_tiles`, `move`, `spell`, `attack`, `turn`, `initiative`, `focus`, `map`). On `refresh_map` the 3D client refetches `/map_state` (debounced). On `move` it tweens token billboards from `animation_log`, then refreshes.
+Same default namespace `/` and `message` types as the 2D client (`refresh_map`, `refresh_tiles`, `move`, `spell`, `attack`, `turn`, `initiative`, `focus`, `map`, `reaction`, `dismiss_reaction`). On `refresh_map` the 3D client refetches `/map_state` (debounced). On `move` it tweens token billboards from `animation_log`, then refreshes. On `reaction` it opens the reaction panel (see "Reaction windows" below); `dismiss_reaction` closes it.
 
 Cosmetic token facing has its own relay: a client emits `token:rotate` `{uid, yaw}` (degrees); the server (`webapp/blueprints/socketio_handlers.py`) accepts it only from a DM or a user who controls that entity (`entity_owners`), stores it in `session.session_state['token_rotations'][uid]`, and broadcasts `token:rotation` `{uid, yawDeg}` to every client. `/map_state` seeds `entities[].rotation` so late joiners see the same facing. It is purely visual — it never touches game state.
 
@@ -268,6 +268,29 @@ Open the 3D view from the 2D hamburger (**3D View**) or go to `/3d` after login.
 - Hover a fixture: object interaction icons (open, talk, …). Info-sign chips mark objects with notes.
 - Esc: cancel mode / close action bar / close note popup
 - **DM only:** a **Light** slider under the zoom controls (top-left, below the header) sets 3D global ambient (hemisphere / sun / fill) in real time. Zoom and Light stay out of the bottom action bar. It starts at the map YAML `illumination` (0 = dim dungeon, still readable; 1 = full daylight). Raising it also pushes distance fog back and thins volumetric mist so large maps do not fade to black. **Reset** restores that default. The override is per map, stored in `session.session_state['vtt3d_illumination']`, and is broadcast on Socket.IO (`vtt3d_illumination`) so other 3D clients update without a full map rebuild. It does **not** change LOS or `Map.light_at`. `POST /admin/illumination` / MCP `dm.illumination`.
+
+## Reaction windows (Counterspell, opportunity attacks, Shield, ...)
+
+The engine stops **in the middle of an action** until a pending reaction is
+answered (`POST /reaction`), so a prompt the client never shows is a battle that
+waits forever. The 3D client reuses the 2D server fragment instead of
+re-implementing each reaction: `src/ui/reactionPanel.js` fetches `GET /reaction`
+when the socket `reaction` message arrives and shows it in the standard
+`vtt-3d-note-modal` panel. The fragment already decides what each viewer sees —
+the controlling player gets the option radios plus the server's own submit
+button (the panel posts the same form-encoded `reaction=<action uid>` /
+`no-reaction` contract as the 2D modal), everyone else gets the "Waiting on a
+reaction for …" notice. Dismissing a panel that still has options leaves a
+"Reaction pending" pill so the window can be reopened; `dismiss_reaction` or an
+empty fragment clears it. `main()` also fetches the fragment once after the
+first `/map_state`, so a page that loads mid-combat still shows an open window,
+and a 409 from `/end_turn` refetches it — an open window is the usual reason a
+turn cannot end.
+
+End turn in 3D is single-flight too (`requestEndTurn` in `main.js`): one
+`/end_turn` at a time, and 403 / 409 replies surface in the status line (the
+server only lets the turn's controllers — or the DM — end it, see
+[WEBAPP_BLUEPRINTS.md](WEBAPP_BLUEPRINTS.md) → "Who may end a turn").
 
 ## Out of scope (v1)
 

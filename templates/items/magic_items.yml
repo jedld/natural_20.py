@@ -1794,3 +1794,61 @@ deck_of_many_things:
   activation: action
   item_class: DeckOfManyThingsItem
   cards: 22
+wand_of_web:
+  cost: 0
+  magical: true
+  name: Wand of Web
+  flavor_text: A pale wand that spits sticky silk at a flick of the wrist.
+  description: >-
+    This wand has 7 charges. While holding it, you can use an action and
+    expend 1 charge to cast the web spell from it. The wand regains 1d6
+    expended charges daily at dawn. If you expend the last charge, roll a
+    d20; on a 1 the wand crumbles into dust and is lost.
+  type: accessory
+  equippable: true
+  usable: true
+  consumable: false
+  item_class: MagicSpellItem
+  charges: 7
+  spell: web
+  level: 2
+sovereign_glue:
+  cost: 5000
+  magical: true
+  name: Sovereign Glue
+  flavor_text: One vial of this adhesive can hold a door shut forever - or a person.
+  description: >-
+    This viscous, milky-white substance binds two surfaces together. When
+    applied to a creature, the target is Restrained (speed 0) until it or
+    an ally breaks free with a DC 20 Strength (Athletics) check; only
+    universal solvent or magic frees it sooner. Applying the glue takes an
+    action.
+  type: accessory
+  equippable: false
+  weight: 1
+  usable: true
+  consumable: true
+  activation: action
+  item_class: EffectConsumableItem
+  target_types: [allies, self, enemies]
+  restraint:
+    escape_dc: 20
+    escape_skill: athletics
+  effect_label: Glued
+goodberry:
+  cost: 0
+  magical: false
+  name: Goodberry
+  flavor_text: Gray-green berries that taste of a fine meal.
+  description: >-
+    Eating one of these berries regains 1 hit point and provides as much
+    nourishment as one day of food and drink for a Medium creature.
+  type: accessory
+  equippable: false
+  weight: 0
+  usable: true
+  consumable: true
+  activation: action
+  item_class: EffectConsumableItem
+  heal: 1
+  target_types: [allies, self]

@@ -10,7 +10,8 @@ def _zones_for_map(battle_map):
         return []
     zones = getattr(battle_map, 'environment_zones', None)
     if zones is None:
-        zones = []
+        from natural20.undo import journalize
+        zones = journalize([])
         battle_map.environment_zones = zones
     return zones
 

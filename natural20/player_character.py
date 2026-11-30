@@ -355,6 +355,10 @@ class PlayerCharacter(Entity, Fighter, Rogue, Wizard, Cleric, Paladin, Warlock, 
 
   def _reinitialize_after_level_change(self, old_spell_slots=None, old_max_spell_slots=None,
                                        old_current_hit_die=None, gained_hit_die=None):
+    from natural20 import undo as _undo
+    # These containers are reassigned wholesale below; capture the old ones
+    # so a DM undo of a level-up can put them back, then re-journal the new.
+    _undo.save_attrs(self, 'spell_slots', 'max_spell_slots', '_current_hit_die')
     old_spell_slots = old_spell_slots or {}
     old_max_spell_slots = old_max_spell_slots or {}
     old_current_hit_die = old_current_hit_die or {}
@@ -378,6 +382,7 @@ class PlayerCharacter(Entity, Fighter, Rogue, Wizard, Cleric, Paladin, Warlock, 
         gained = 1 if gained_hit_die and int(gained_hit_die) == die_key else 0
         new_current_hit_die[die_key] = min(count, int(old_current_hit_die.get(die_key, 0)) + gained)
       self._current_hit_die = new_current_hit_die
+    _undo.instrument_entity(self)
 
   def description(self):
     return super().description()
