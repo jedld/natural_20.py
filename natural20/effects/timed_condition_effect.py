@@ -74,6 +74,8 @@ class TimedConditionEffect:
         statuses = getattr(target, 'statuses', None)
         if isinstance(statuses, list) and condition not in statuses:
             statuses.append(condition)
+            if condition in ('incapacitated', 'unconscious', 'sleep', 'dead', 'paralyzed', 'stunned', 'petrified'):
+                target.incapacitated(battle=battle)
         target.register_effect('timed_condition', cls, effect=effect, source=source)
         effect.restore_hooks()
         return effect

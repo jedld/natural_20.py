@@ -198,6 +198,128 @@ class UncannyDodgeTest(unittest.TestCase):
         battle.execute_action(action)
         self.assertEqual(rogue.hp(), 100 - 5 - 10)
 
+    def test_unseen_attacker_does_not_trigger_uncanny_dodge(self):
+        from unittest.mock import patch
+        session = _session()
+        bmap = Map(session, 'battle_sim')
+        battle = Battle(session, bmap)
+        rogue = PlayerCharacter.load(session, 'elf_rogue.yml', {'class_features': ['uncanny_dodge']})
+        brute = session.npc('skeleton')
+        battle.add(rogue, 'a', position=[0, 0])
+        battle.add(brute, 'b', position=[1, 0])
+        battle.start()
+        rogue.reset_turn(battle)
+        brute.reset_turn(battle)
+        rogue.attributes['hp'] = 100
+        rogue.properties['max_hp'] = 100
+        with patch.object(bmap, 'can_see', return_value=False):
+            battle.execute_action(_attack(session, brute, rogue, attack=20, damage_die='10'))
+        self.assertEqual(rogue.hp(), 90)
+        self.assertTrue(rogue.has_reaction(battle))
+
+    def test_uncanny_dodge_can_be_saved_for_a_later_hit(self):
+        random.seed(11)
+        class ChooseLater(AlwaysReact):
+            def __init__(self, session):
+                super().__init__(session)
+                self.offers = 0
+
+            def select_reaction(self, entity, battle, battle_map, actions, event):
+                if event.get('type') == 'uncanny_dodge':
+                    self.offers += 1
+                    return None if self.offers == 1 else actions[0]
+                return None
+
+        session = _session()
+        bmap = Map(session, 'battle_sim')
+        battle = Battle(session, bmap)
+        rogue = PlayerCharacter.load(session, 'elf_rogue.yml', {'class_features': ['uncanny_dodge']})
+        brute = session.npc('skeleton')
+        battle.add(rogue, 'a', position=[0, 0], controller=ChooseLater(session))
+        battle.add(brute, 'b', position=[1, 0])
+        battle.start()
+        rogue.reset_turn(battle)
+        brute.reset_turn(battle)
+        rogue.attributes['hp'] = 100
+        rogue.properties['max_hp'] = 100
+        battle.execute_action(_attack(session, brute, rogue, attack=30, damage_die='10'))
+        self.assertEqual(rogue.hp(), 90)
+        self.assertTrue(rogue.has_reaction(battle))
+        battle.execute_action(_attack(session, brute, rogue, attack=30, damage_die='10'))
+        self.assertEqual(rogue.hp(), 85)
+        self.assertFalse(rogue.has_reaction(battle))
+
+    def test_player_can_decline_uncanny_dodge_prompt(self):
+        from natural20.action import AsyncReactionHandler
+        from natural20.web.web_controller import WebController
+        random.seed(11)
+        session = _session()
+        bmap = Map(session, 'battle_sim')
+        battle = Battle(session, bmap)
+        rogue = PlayerCharacter.load(session, 'elf_rogue.yml', {'class_features': ['uncanny_dodge']})
+        brute = session.npc('skeleton')
+        battle.add(rogue, 'a', position=[0, 0], controller=WebController(session, 'player'))
+        battle.add(brute, 'b', position=[1, 0])
+        battle.start()
+        rogue.reset_turn(battle)
+        brute.reset_turn(battle)
+        rogue.attributes['hp'] = 100
+        rogue.properties['max_hp'] = 100
+        action = _attack(session, brute, rogue, attack=30, damage_die='10')
+        with self.assertRaises(AsyncReactionHandler) as raised:
+            battle.execute_action(action)
+        self.assertEqual(raised.exception.reaction_type, 'uncanny_dodge')
+        raised.exception.send(None)
+        battle.execute_action(action)
+        self.assertEqual(rogue.hp(), 90)
+        self.assertTrue(rogue.has_reaction(battle))
+
+    def test_spell_attack_can_offer_uncanny_dodge(self):
+        from natural20.utils.spell_attack_util import evaluate_spell_attack
+        from natural20.utils.attack_util import damage_event
+        random.seed(11)
+        session = _session()
+        bmap = Map(session, 'battle_sim')
+        battle = Battle(session, bmap)
+        rogue = PlayerCharacter.load(session, 'elf_rogue.yml', {'class_features': ['uncanny_dodge']})
+        caster = PlayerCharacter.load(session, 'high_elf_mage.yml')
+        battle.add(rogue, 'a', position=[0, 0], controller=AlwaysReact(session))
+        battle.add(caster, 'b', position=[1, 0])
+        battle.start()
+        rogue.reset_turn(battle)
+        caster.reset_turn(battle)
+        action = SpellAction(session, caster, 'spell')
+        DieRoll.fudge(20)
+        try:
+            hit, roll, *_ = evaluate_spell_attack(session, caster, rogue, session.load_spell('firebolt'),
+                                                   battle=battle, opts={'action': action, 'attack_index': 0})
+            DieRoll.fudge(20)
+            second_hit, second_roll, *_ = evaluate_spell_attack(
+                session, caster, rogue, session.load_spell('firebolt'),
+                battle=battle, opts={'action': action, 'attack_index': 1})
+        finally:
+            DieRoll.unfudge()
+        self.assertTrue(hit)
+        self.assertTrue(roll.metadata['uncanny_dodge_choice'])
+        self.assertTrue(second_hit)
+        self.assertFalse(second_roll.metadata['uncanny_dodge_choice'])
+        initial_hp = rogue.hp()
+        for attack_roll in (roll, second_roll):
+            damage_event({'source': caster, 'target': rogue, 'attack_roll': attack_roll,
+                          'attack_name': 'firebolt', 'damage_type': 'fire', 'damage': 10}, battle)
+        self.assertEqual(rogue.hp(), initial_hp - 15)
+
+    def test_lightning_absorption_does_not_make_concentration_check(self):
+        from unittest.mock import patch
+        session = _session()
+        mound = session.npc('shamblingmound')
+        mound.attributes['hp'] = mound.max_hp() - 10
+        mound.concentration = object()
+        with patch.object(mound, '_concentration_damage_check') as check:
+            mound.take_damage(5, damage_type='lightning', session=session)
+        self.assertEqual(mound.hp(), mound.max_hp() - 5)
+        check.assert_not_called()
+
 
 class WrathOfTheStormTest(unittest.TestCase):
     def setUp(self):

@@ -26,23 +26,35 @@ class FindFamiliarEffect:
         if event == 'dismiss_familiar':
             self.battle_map.remove(self.familiar)
 
+
+def join_familiar_battle(battle, source, familiar):
+    if battle and getattr(battle, 'started', False) and source in battle.entities:
+        state = battle.entity_state_for(source)
+        battle.add(familiar, state['group'], controller=battle.controller_for(source),
+                   add_to_initiative=True)
+
 class FindFamiliarSpell(Spell):
     def __init__(self, session, source, spell_name, details):
         super().__init__(session, source, spell_name, details)
         self.familiar = None
+        self.familiar_type = 'fey'
 
     def clone(self):
         spell = super().clone()
         spell.familiar = self.familiar
+        spell.familiar_type = self.familiar_type
         return spell
 
     def build_map(self, orig_action):
         def set_familiar(familiar):
             action = orig_action.clone()
             if isinstance(familiar, list):
-                action.spell_action.familiar = familiar[1]
-            else:
-                action.spell_action.familiar = familiar
+                familiar = familiar[1]
+            form, separator, creature_type = str(familiar).partition(':')
+            if separator and creature_type not in ('celestial', 'fey', 'fiend'):
+                raise ValueError('Invalid familiar creature type')
+            action.spell_action.familiar = form
+            action.spell_action.familiar_type = creature_type if separator else 'fey'
 
             def set_target(target):
                 action2 = action.clone()
@@ -60,7 +72,11 @@ class FindFamiliarSpell(Spell):
                 'next': set_target
             }
 
-        list_of_familiars = [[e['label'], k] for k, e in self.session.npc_info(familiar=True).items()]
+        list_of_familiars = []
+        for key, entry in self.session.npc_info(familiar=True).items():
+            for creature_type in ('fey', 'celestial', 'fiend'):
+                value = key if creature_type == 'fey' else f'{key}:{creature_type}'
+                list_of_familiars.append([f"{entry['label']} ({creature_type.title()})", value])
         list_of_familiars.sort(key=lambda x: x[0])
         return {
             'param': [
@@ -114,6 +130,8 @@ class FindFamiliarSpell(Spell):
             familiar_npc = session.npc(item['familiar'])
             familiar_npc.owner = item['source']
             familiar_npc.group = item['source'].group
+            familiar_npc.properties['race'] = [item.get('familiar_type', 'fey')]
+            familiar_npc.properties['familiar'] = True
 
             battle_map = item['map']
 
@@ -121,6 +139,7 @@ class FindFamiliarSpell(Spell):
                 return
 
             battle_map.place(item['target'], familiar_npc)
+            join_familiar_battle(battle, item['source'], familiar_npc)
 
 
             for effect in item['source'].casted_effects:
@@ -150,6 +169,7 @@ class FindFamiliarSpell(Spell):
             'target': position,
             'source': spell_action.source,
             'familiar': spell_action.spell_action.familiar,
+            'familiar_type': spell_action.spell_action.familiar_type,
             'effect': self,
             'spell': self.properties
         }]

@@ -171,6 +171,7 @@ class HoldPersonSpell(Spell):
       target.statuses.append('paralyzed')
     if 'incapacitated' not in target.statuses:
       target.statuses.append('incapacitated')
+    target.incapacitated(battle=battle)
 
     session.event_manager.received_event({
       'event': 'spell_debuff',

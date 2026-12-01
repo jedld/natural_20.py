@@ -1732,6 +1732,7 @@ class Entity(EntityStateEvaluator, Notable):
 
             self.do_prone()
             self.statuses.append('unconscious')
+            self.incapacitated()
             # PHB flying movement: an unconscious flyer is deprived of the
             # ability to move and falls, unless it hovers or magic holds it up.
             try:
@@ -2950,8 +2951,13 @@ class Entity(EntityStateEvaluator, Notable):
         if not self.has_multiattack():
             return entity_state
 
+        self.initialize_multiattack(battle)
+        return entity_state
+
+    def initialize_multiattack(self, battle):
+        entity_state = battle.entity_state_for(self)
         multiattack_groups = {}
-        for a in self.properties["actions"]:
+        for a in self.properties.get("actions", []):
             if a.get("multiattack_group"):
                 group = a["multiattack_group"]
                 multiattack_groups.setdefault(group, []).append(a["name"])
@@ -2961,7 +2967,7 @@ class Entity(EntityStateEvaluator, Notable):
         entity_state["multiattack"] = multiattack_groups
         narrow_multiattack_groups(entity_state)
         entity_state["multiattack_hits"] = {}
-        for a in self.properties["actions"]:
+        for a in self.properties.get("actions", []):
             if a.get("multiattack_group"):
                 group = a["multiattack_group"]
                 entity_state["multiattack_hits"][group] = {}
@@ -3278,11 +3284,20 @@ class Entity(EntityStateEvaluator, Notable):
         entity_state = battle.entity_state_for(self)
         entity_state['statuses'].add('dodge')
 
-    def incapacitated(self):
-        return 'incapacitated' in self.statuses or 'unconscious' in self.statuses or \
+    def incapacitated(self, battle=None):
+        incapacitated = 'incapacitated' in self.statuses or 'unconscious' in self.statuses or \
             'sleep' in self.statuses or 'dead' in self.statuses or \
             'paralyzed' in self.statuses or 'stunned' in self.statuses or \
             'petrified' in self.statuses
+        state = getattr(self, '_wild_shape_state', None) or {}
+        if incapacitated and state.get('keep_hp_and_type') and not getattr(self, '_wild_shape_reverting', False):
+            from natural20.entity_class import wild_shape
+            self._wild_shape_reverting = True
+            try:
+                wild_shape.revert(self, battle=battle)
+            finally:
+                self._wild_shape_reverting = False
+        return incapacitated
 
     def end_dodge(self, battle=None):
         """Drop the Dodge marker: SRD Dodge says "The benefit of this
@@ -4088,7 +4103,7 @@ class Entity(EntityStateEvaluator, Notable):
     # @param amount [int]
     # @return [dict]
     def deduct_item(self, ammo_type, amount=1, container_name=None):
-        from natural20.concern.inventory import snapshot_inventory_entry
+        from natural20.concern.inventory import item_unit_uses, snapshot_inventory_entry
 
         if container_name:
             if not hasattr(self, 'remove_from_container'):
@@ -4115,6 +4130,9 @@ class Entity(EntityStateEvaluator, Notable):
                 return None
 
             entry['qty'] = qty - remove_qty
+            uses = item_unit_uses(entry, qty)
+            if uses is not None:
+                entry['uses_remaining'] = uses[remove_qty:]
             if entry['qty'] <= 0:
                 self.inventory.pop(ammo_type, None)
             return removed
@@ -4352,6 +4370,8 @@ class Entity(EntityStateEvaluator, Notable):
     def take_damage(self, dmg: int, battle=None, damage_type='piercing', \
                     session=None, item=None,
                     critical=False, roll_info=None, sneak_attack=None):
+        if item is not None:
+            item['_damage_dealt'] = 0
         if session is None:
             if battle and battle.session:
                 session = battle.session
@@ -4474,6 +4494,13 @@ class Entity(EntityStateEvaluator, Notable):
                 self.resolve_trigger('temp_hp_depleted', depletion_opts)
                 self.clear_temp_hp(effect=temp_hp_source)
 
+        if item is not None:
+            item['_damage_dealt'] = total_damage + temp_hp_absorbed
+            hit_state = item.get('_hit_state')
+            if isinstance(hit_state, dict):
+                hit_state['mastery_damage_dealt'] = (
+                    int(hit_state.get('mastery_damage_dealt', 0) or 0) + item['_damage_dealt'])
+
         # Damage-triggered reaction spells (e.g. Hellish Rebuke, Absorb Elements).
         # Resolve before HP is reduced so reactions still fire when the hit would
         # drop the target to 0 HP.
@@ -4515,7 +4542,8 @@ class Entity(EntityStateEvaluator, Notable):
         from natural20.utils.polymorph import has_assumed_form
         form_overflow = max(0, -self.hp())
         form_drop = (self.hp() <= 0 and total_damage > 0 and not already_down
-                     and has_assumed_form(self))
+                     and has_assumed_form(self)
+                     and not (getattr(self, '_wild_shape_state', None) or {}).get('keep_hp_and_type'))
         # One attack's damage (e.g. a weapon hit plus its necrotic rider) is a
         # single instance: one death-save failure, one massive-damage check.
         hit_state = item.get('_hit_state') if isinstance(item, dict) else None

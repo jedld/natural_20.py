@@ -25,7 +25,7 @@ MASTERY_PROPERTIES = (
     "vex",
 )
 
-OPTIONAL_MASTERIES = frozenset({"push", "topple", "cleave", "nick"})
+OPTIONAL_MASTERIES = frozenset({"push", "slow", "topple", "cleave", "nick"})
 
 MASTERY_LABELS = {
     "cleave": "Cleave",
@@ -350,29 +350,22 @@ def resolve_mastery_on_hit(action, battle, target, weapon, hit: bool, damage) ->
             })
 
         if can_use_mastery(source, weapon, "vex"):
-            uid = _entity_uid(target)
-            vex_map = getattr(source, "_vex_advantage_vs", None)
-            if vex_map is None:
-                source._vex_advantage_vs = {}  # noqa: SLF001
-                vex_map = source._vex_advantage_vs
-            vex_map[str(uid)] = True
-            source._vex_applied_this_turn = True  # noqa: SLF001
             results.append({
                 "type": "weapon_mastery_vex",
                 "source": source,
                 "target": target,
                 "weapon": weapon,
+                "hit_result": action.hit_result,
             })
 
-        if can_use_mastery(source, weapon, "slow") and damage is not None:
-            target._mastery_slow_ft = 10  # noqa: SLF001
-            target._mastery_slow_from = _entity_uid(source)  # noqa: SLF001
+        if can_use_mastery(source, weapon, "slow") and damage is not None and _wants_optional_mastery(action, battle, "slow"):
             results.append({
                 "type": "weapon_mastery_slow",
                 "source": source,
                 "target": target,
                 "speed_reduction": 10,
                 "weapon": weapon,
+                "hit_result": action.hit_result,
             })
 
         if can_use_mastery(source, weapon, "topple") and _wants_optional_mastery(action, battle, "topple"):

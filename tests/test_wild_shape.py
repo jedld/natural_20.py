@@ -125,6 +125,70 @@ class TestWildShape(unittest.TestCase):
         self.assertNotEqual(original_max_hp, 11)
         self.assertNotEqual(original_str, 14)
 
+    def test_2024_form_keeps_hp_and_type_through_damage_and_load(self):
+        from natural20.ruleset.factory import get_ruleset
+        self.session.ruleset = get_ruleset('5e-2024')
+        original_hp = self.druid.hp()
+        original_max = self.druid.max_hp()
+        original_race = copy.deepcopy(self.druid.properties['race'])
+        ws.transform(self.druid, 'wolf')
+        self.assertEqual(self.druid.hp(), original_hp)
+        self.assertEqual(self.druid.max_hp(), original_max)
+        self.assertEqual(self.druid.properties['race'], original_race)
+        self.assertEqual(self.druid.temp_hp(), self.druid.druid_level)
+        self.druid.take_damage(self.druid.temp_hp() + 1, battle=self.battle)
+        data = copy.deepcopy({k: v for k, v in self.druid.to_dict().items() if k != 'session'})
+        data['session'] = self.session
+        restored = PlayerCharacter.from_dict(data)
+        self.assertEqual(restored.hp(), original_hp - 1)
+        self.assertEqual(restored.max_hp(), original_max)
+        self.assertEqual(restored.properties['race'], original_race)
+        ws.revert(restored)
+        self.assertEqual(restored.hp(), original_hp - 1)
+
+    def test_2024_can_reshape_and_reverts_when_incapacitated(self):
+        from natural20.ruleset.factory import get_ruleset
+        self.session.ruleset = get_ruleset('5e-2024')
+        original_hp = self.druid.hp()
+        ws.transform(self.druid, 'wolf')
+        self.assertTrue(WildShapeAction.can(self.druid, self.battle))
+        action = WildShapeAction(self.session, self.druid, 'wild_shape')
+        action.target = 'boar'
+        action.resolve(self.session, self.map, opts={'battle': self.battle})
+        WildShapeAction.apply(self.battle, action.result[0], session=self.session)
+        self.assertEqual(self.druid.wild_shape_count, 1)
+        self.assertEqual(self.druid.wild_shape_form(), 'boar')
+        self.druid.statuses.append('stunned')
+        self.assertTrue(self.druid.incapacitated())
+        self.assertFalse(self.druid.is_wild_shaped())
+        self.assertEqual(self.druid.hp(), original_hp)
+
+    def test_2024_zero_hp_does_not_restore_original_hp(self):
+        from natural20.ruleset.factory import get_ruleset
+        self.session.ruleset = get_ruleset('5e-2024')
+        ws.transform(self.druid, 'wolf')
+        self.druid.take_damage(self.druid.hp() + self.druid.temp_hp(), battle=self.battle)
+        self.assertEqual(self.druid.hp(), 0)
+        self.assertTrue(self.druid.unconscious())
+        self.assertFalse(self.druid.is_wild_shaped())
+
+    def test_2024_timed_incapacitation_immediately_ends_form(self):
+        from natural20.effects.timed_condition_effect import TimedConditionEffect
+        from natural20.ruleset.factory import get_ruleset
+        self.session.ruleset = get_ruleset('5e-2024')
+        ws.transform(self.druid, 'wolf', battle=self.battle)
+        TimedConditionEffect.apply_to(self.druid, 'stunned', battle=self.battle)
+        self.assertFalse(ws.is_wild_shaped(self.druid))
+
+    def test_2024_condition_ends_form_at_battle_commit(self):
+        from natural20.action import Action
+        from natural20.ruleset.factory import get_ruleset
+        self.session.ruleset = get_ruleset('5e-2024')
+        ws.transform(self.druid, 'wolf', battle=self.battle)
+        self.druid.statuses.append('paralyzed')
+        self.battle.commit(Action(self.session, self.druid, 'look'))
+        self.assertFalse(ws.is_wild_shaped(self.druid))
+
     def test_transform_via_action_consumes_charge(self):
         action = WildShapeAction(self.session, self.druid, 'wild_shape')
         action.target = 'wolf'
@@ -174,6 +238,36 @@ class TestWildShape(unittest.TestCase):
         # Bite is the wolf's npc_action; ensure it's plumbed through.
         bite = next(a for a in actions if isinstance(a, WildShapeAttackAction))
         self.assertEqual(bite.npc_action['name'], 'Bite')
+
+    def test_beast_multiattack_uses_existing_attack_bookkeeping(self):
+        self.druid.druid_level = 8
+        ws.transform(self.druid, 'brown_bear', battle=self.battle)
+        state = self.battle.entity_state_for(self.druid)
+        self.assertEqual(set(state['multiattack'][1]), {'bite', 'claws'})
+        state['multiattack_started'] = True
+        state['action'] = 0
+        state['multiattack'][1].remove('bite')
+        actions = self.druid.available_actions(self.session, self.battle, auto_target=False)
+        attacks = [action.npc_action['name'] for action in actions if isinstance(action, WildShapeAttackAction)]
+        self.assertEqual(attacks, ['claws'])
+        ws.revert(self.druid, battle=self.battle)
+        self.assertFalse(self.druid.has_multiattack())
+        self.assertEqual(state['multiattack'], {})
+
+    def test_beast_multiattack_can_make_both_attacks(self):
+        self.druid.druid_level = 8
+        enemy = self.session.npc('goblin')
+        self.battle.add(enemy, 'b', position=[1, 5])
+        ws.transform(self.druid, 'brown_bear', battle=self.battle)
+        for name in ('bite', 'claws'):
+            attacks = self.druid.available_actions(self.session, self.battle, auto_target=False)
+            attack = next(action for action in attacks
+                          if isinstance(action, WildShapeAttackAction)
+                          and action.npc_action['name'] == name)
+            attack.target = enemy
+            self.battle.execute_action(attack)
+        attacks = self.druid.available_actions(self.session, self.battle, auto_target=False)
+        self.assertFalse(any(isinstance(action, WildShapeAttackAction) for action in attacks))
 
     def test_wild_shape_attack_build_map_skips_weapon_when_npc_action_set(self):
         ws.transform(self.druid, 'wolf')

@@ -40,6 +40,50 @@ class TestFirstAidAction(unittest.TestCase):
         self.battle.commit(action)
         self.assertTrue(self.rogue.stable())
 
+    def test_healers_kit_has_ten_uses(self):
+        self.fighter.add_item('healers_kit', 2)
+        for remaining in range(9, -1, -1):
+            action = FirstAidAction.build(self.session, self.fighter)['next'](self.rogue)
+            action.resolve(self.session, self.map, {'battle': self.battle})
+            self.assertEqual(self.fighter.inventory['healers_kit']['qty'], 2)
+            FirstAidAction.apply(self.battle, action.result[0], self.session)
+            if remaining:
+                self.assertEqual(self.fighter.inventory['healers_kit']['uses_remaining'], [remaining, 10])
+            self.rogue.statuses.remove('stable')
+        self.assertEqual(self.fighter.inventory['healers_kit']['qty'], 1)
+        self.assertEqual(self.fighter.inventory['healers_kit']['uses_remaining'], [10])
+
+    def test_healers_kit_remaining_uses_survive_character_save(self):
+        import copy
+        self.fighter.add_item('healers_kit')
+        action = FirstAidAction.build(self.session, self.fighter)['next'](self.rogue)
+        action.resolve(self.session, self.map, {'battle': self.battle})
+        FirstAidAction.apply(self.battle, action.result[0], self.session)
+        data = copy.deepcopy({key: value for key, value in self.fighter.to_dict().items() if key != 'session'})
+        data['session'] = self.session
+        restored = PlayerCharacter.from_dict(data)
+        self.assertEqual(restored.inventory['healers_kit']['uses_remaining'], [9])
+
+    def test_partially_used_kits_transfer_and_stack_without_refilling(self):
+        self.fighter.add_item('healers_kit', 2)
+        action = FirstAidAction.build(self.session, self.fighter)['next'](self.rogue)
+        action.resolve(self.session, self.map, {'battle': self.battle})
+        FirstAidAction.apply(self.battle, action.result[0], self.session)
+        removed = self.fighter.deduct_item('healers_kit')
+        self.rogue.add_item('healers_kit', source_item=removed)
+        self.assertEqual(self.fighter.inventory['healers_kit']['uses_remaining'], [10])
+        self.assertEqual(self.rogue.inventory['healers_kit']['uses_remaining'], [9])
+        self.rogue.add_item('healers_kit', source_item={'type': 'healers_kit', 'qty': 1, 'uses_remaining': [4]})
+        self.assertEqual(self.rogue.inventory['healers_kit']['uses_remaining'], [9, 4])
+
+    def test_partially_used_kit_survives_container_round_trip(self):
+        self.fighter.add_item('backpack')
+        self.fighter.add_item('healers_kit')
+        self.fighter.inventory['healers_kit']['uses_remaining'] = [7]
+        self.assertTrue(self.fighter.stow_item('backpack', 'healers_kit')[0])
+        self.assertTrue(self.fighter.retrieve_item('backpack', 'healers_kit')[0])
+        self.assertEqual(self.fighter.inventory['healers_kit']['uses_remaining'], [7])
+
     def test_autobuild_targets_only_unconscious_allies(self):
         print(MapRenderer(self.map).render())
         actions = autobuild(self.session, FirstAidAction, self.fighter, self.battle, map=self.map)
