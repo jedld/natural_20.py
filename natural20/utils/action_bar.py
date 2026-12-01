@@ -144,12 +144,14 @@ def resolve_action_bar_config(entity: Any, game_config: dict[str, Any] | None = 
     common_types = char_bar.get('common_action_types') or game_bar.get('common_action_types') or list(DEFAULT_COMMON_ACTION_TYPES)
     default_tab = char_bar.get('default_tab') or game_bar.get('default_tab') or TAB_COMMON
     tab_order = char_bar.get('tab_order') or game_bar.get('tab_order') or list(DEFAULT_TAB_ORDER)
+    button_order = char_bar.get('button_order') or game_bar.get('button_order') or {}
 
     return {
         'favorites': favorites,
         'common_action_types': list(common_types),
         'default_tab': default_tab,
         'tab_order': list(tab_order),
+        'button_order': button_order if isinstance(button_order, dict) else {},
     }
 
 
