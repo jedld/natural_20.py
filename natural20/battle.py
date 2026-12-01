@@ -594,6 +594,15 @@ class Battle():
         self.session.register_entity(entity)
         self.groups.setdefault(group, set()).add(entity)
 
+        from natural20.spell.find_familiar_spell import FindFamiliarEffect
+        for entry in getattr(entity, 'casted_effects', []) or []:
+            effect = entry.get('effect') if isinstance(entry, dict) else None
+            if not isinstance(effect, FindFamiliarEffect):
+                continue
+            familiar = effect.familiar
+            if familiar is not None and not familiar.dead() and self.map_for(familiar) is not None:
+                self.add(familiar, group, controller=controller, add_to_initiative=self.started)
+
         if add_to_initiative:
             if custom_initiative:
                 state['initiative'] = custom_initiative(self, entity)
@@ -1125,6 +1134,12 @@ class Battle():
         return groups
 
     def _is_party_combatant(self, entity):
+        party_groups = (getattr(self.session, 'game_properties', None) or {}).get('party_groups')
+        if party_groups is not None:
+            if isinstance(party_groups, str):
+                party_groups = [party_groups]
+            if self.entities[entity].get('group') not in party_groups:
+                return False
         try:
             if not entity.npc():
                 return True
@@ -1571,6 +1586,9 @@ class Battle():
                         ),
                     })
             index += 1
+        for entity in self.entities:
+            if (getattr(entity, '_wild_shape_state', None) or {}).get('keep_hp_and_type'):
+                entity.incapacitated(battle=self)
         # Grouped-hit concentration saves deferred by Entity.take_damage:
         # one attack whose damage landed as several items (hit + riders)
         # gets ONE pooled Constitution save now that the whole hit is in

@@ -135,8 +135,8 @@ Gated by `Ruleset.weapon_mastery_enabled()` (on for `5e-2024`). Weapon propertie
 | **Push** | Optional after a hit vs Large or smaller | Push 10 ft (`push_from` + `move_to`); web players are prompted |
 | **Topple** | Optional after a hit | CON save DC `8 + attack ability + PB` or Prone |
 | **Sap** | After a hit | Disadvantage on the target's next attack, until the start of *your* next turn |
-| **Vex** | After a hit | Advantage on *your* next attack vs that creature, until the end of *your* next turn |
-| **Slow** | After a damaging hit | −10 ft Speed until the start of *your* next turn (does not stack) |
+| **Vex** | After a damaging hit | Advantage on *your* next attack vs that creature, until the end of *your* next turn |
+| **Slow** | Optional after a damaging hit | −10 ft Speed until the start of *your* next turn (does not stack) |
 | **Graze** | On a miss | Damage equal to the attack ability modifier |
 | **Nick / Cleave** | YAML only in this slice | TWF rewrite / extra attack not implemented yet |
 
@@ -235,9 +235,14 @@ Circle of the Moon (detected from the sheet's `druidic_circle` /
 `druid_circle` / `subclass` property) raises the CR cap: 2014 CR 1 at 2 then
 +1 at 6/10/14/18 (max 5); 2024 CR 1 at 3 then +1 at 6/9/12/15/18 (max 6).
 
-Simplifications: forms are not limited to a "known forms" list, the engine
-keeps the 2014 beast-HP swap model in both editions (2024's druid-level
-temporary HP pool is not modeled), and beast special riders that need extra
+Under 2024 rules, Wild Shape retains the druid's HP and creature type and grants
+temporary HP equal to druid level. Re-shifting spends another use; incapacitation
+ends the form when detected (unconsciousness and timed conditions are handled
+immediately, and combat commits check for other conditions). The 2014 beast-HP
+swap remains in effect for 2014 Wild Shape and
+the existing Polymorph overlay. Beast Multiattack uses the shared attack state.
+
+Simplifications: forms are not limited to a "known forms" list, and beast special riders that need extra
 engine machinery (giant spider web restraint, bear bonus damage vs prone,
 shark blood frenzy) are documented in the statblock YAML comments instead.
 The SRD beast statblocks added for the level-based menu (ape, bears, dire
@@ -245,6 +250,20 @@ wolf, giant octopus/spider, sharks, horses, ...) live in `templates/npcs/`.
 
 Tests: `tests/test_wild_shape.py` (per-level gates, Moon circle, 2024
 progression).
+
+### Reactions, Kits and Familiars
+
+Uncanny Dodge is offered on a hit from an attacker the target can see; players
+may decline, while the generic AI uses the first eligible hit (SRD 5.2.1 p. 63).
+The reduction covers the whole hit, including damage riders.
+
+A healer's kit has ten uses, tracked per kit in its inventory stack and
+preserved through saves and transfers (SRD 5.2.1 p. 97). First aid spends a use
+when committed and stabilizes without a Medicine check.
+
+Find Familiar offers Celestial, Fey and Fiend forms; the original bare animal
+IDs default to Fey. A familiar on the map joins its owner's combat team and
+rolls its own initiative (SRD 5.2.1 p. 130).
 
 ## Spells (ruleset)
 

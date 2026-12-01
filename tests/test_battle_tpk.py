@@ -76,6 +76,20 @@ class TestBattleTPK(unittest.TestCase):
         self.assertEqual(groups, set())
         self.assertFalse(battle.has_player_combatants())
 
+    def test_configured_party_groups_exclude_character_sheet_villains(self):
+        session = _session_with_groups()
+        session.game_properties['party_groups'] = ['a']
+        battle_map = Map(session, 'tests/fixtures/battle_sim_objects')
+        battle = Battle(session, battle_map)
+        fighter = PlayerCharacter.load(session, 'high_elf_fighter.yml')
+        villain = PlayerCharacter.load(session, 'halfling_rogue.yml')
+        battle.add(fighter, 'a')
+        battle.add(villain, 'b')
+        battle.start(combat_order=[fighter, villain])
+        self.assertEqual(battle.player_groups(), {'a'})
+        fighter.take_damage(999, session=session)
+        self.assertTrue(battle.tpk())
+
     def test_npc_only_battle_ends_by_group_decimation_not_tpk(self):
         session = _session_with_groups()
         battle_map = Map(session, 'tests/fixtures/battle_sim_objects')

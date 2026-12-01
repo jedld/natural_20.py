@@ -170,12 +170,66 @@ def test_slow_expires_at_attacker_start_of_turn(tmp_path):
     action = AttackAction(session, fighter, "attack")
     action.using = "longbow"
     action.target = target
+    action.hit_result = {'_damage_dealt': 4}
     base_speed = target.speed()
-    resolve_mastery_on_hit(action, battle, target, weapon, True, 4)
+    for item in resolve_mastery_on_hit(action, battle, target, weapon, True, 4):
+        AttackAction.apply(battle, item)
     assert target.speed() == max(0, base_speed - 10)
     fighter.reset_turn(battle)
     assert int(getattr(target, "_mastery_slow_ft", 0) or 0) == 0
     assert target.speed() == base_speed
+
+
+def test_slow_requires_damage_and_can_be_declined(tmp_path):
+    from natural20.actions.attack_action import AttackAction
+    from natural20.weapon_mastery import resolve_mastery_on_hit
+
+    session = Session(str(_campaign(tmp_path, '5e-2024')))
+    battle, _map, fighter, target = _battle_pair(session)
+    fighter.properties['known_weapon_masteries'] = ['slow']
+    action = AttackAction(session, fighter, 'attack')
+    action.target = target
+    action.hit_result = {'_damage_dealt': 0}
+    results = resolve_mastery_on_hit(action, battle, target, session.load_weapon('longbow'), True, 4)
+    for item in results:
+        AttackAction.apply(battle, item)
+    assert not getattr(target, '_mastery_slow_ft', 0)
+    action.add_reaction('weapon_mastery_slow', fighter, None)
+    assert not resolve_mastery_on_hit(action, battle, target, session.load_weapon('longbow'), True, 4)
+
+
+def test_vex_requires_damage(tmp_path):
+    from natural20.actions.attack_action import AttackAction
+    from natural20.weapon_mastery import resolve_mastery_on_hit
+
+    session = Session(str(_campaign(tmp_path, '5e-2024')))
+    battle, _map, fighter, target = _battle_pair(session)
+    fighter.properties['known_weapon_masteries'] = ['vex']
+    action = AttackAction(session, fighter, 'attack')
+    action.target = target
+    action.hit_result = {'_damage_dealt': 0}
+    results = resolve_mastery_on_hit(action, battle, target, session.load_weapon('handaxe'), True, 4)
+    for item in results:
+        AttackAction.apply(battle, item)
+    assert not getattr(fighter, '_vex_advantage_vs', {})
+    action.hit_result['_hit_state'] = {'mastery_damage_dealt': 1}
+    for item in results:
+        AttackAction.apply(battle, item)
+    assert getattr(fighter, '_vex_advantage_vs', {})
+
+
+def test_mastery_damage_accounting_handles_immunity_and_temp_hp(tmp_path):
+    from unittest.mock import patch
+
+    session = Session(str(_campaign(tmp_path, '5e-2024')))
+    battle, _map, fighter, target = _battle_pair(session)
+    damage_item = {'source': fighter}
+    with patch.object(target, 'immune_to', return_value=True):
+        target.take_damage(5, battle=battle, item=damage_item)
+    assert damage_item['_damage_dealt'] == 0
+    target.grant_temp_hp(5)
+    target.take_damage(5, battle=battle, item=damage_item)
+    assert damage_item['_damage_dealt'] == 5
 
 
 def test_optional_push_skipped_when_declined(tmp_path):

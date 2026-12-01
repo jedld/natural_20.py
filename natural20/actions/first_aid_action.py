@@ -66,7 +66,6 @@ class FirstAidAction(Action):
             raise Exception('target is a required option for :first_aid')
 
         if 'healers_kit' in self.source.inventory:
-            self.source.remove_item('healers_kit')
             medicine_check = None
             success = True
         else:
@@ -80,7 +79,8 @@ class FirstAidAction(Action):
                 'type': 'first_aid',
                 'success': True,
                 'battle': battle,
-                'roll': medicine_check
+                'roll': medicine_check,
+                'healers_kit': medicine_check is None,
             }]
         else:
             self.result = [{
@@ -96,6 +96,17 @@ class FirstAidAction(Action):
     def apply(battle, item, session=None):
         if item['type'] == 'first_aid':
             if item['success']:
+                if item.get('healers_kit'):
+                    from natural20.concern.inventory import item_unit_uses
+                    source = item['source']
+                    kit = dict(source.inventory['healers_kit'])
+                    uses = item_unit_uses(kit)
+                    uses[0] -= 1
+                    if uses[0] <= 0:
+                        source.remove_item('healers_kit')
+                    else:
+                        kit['uses_remaining'] = uses
+                        source.inventory['healers_kit'] = kit
                 item['target'].make_stable()
                 battle.event_manager.received_event({ "event" : 'first_aid',
                                                       "target": item['target'],

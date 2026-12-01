@@ -1,6 +1,7 @@
 # pyright: reportGeneralTypeIssues=false
 
 from natural20.action import Action
+from natural20.exceptions import GameLoopControl
 from natural20.die_roll import DieRoll
 from natural20.entity import Entity
 from natural20.item_library.common import Ground
@@ -396,6 +397,20 @@ class AttackAction(Action):
                 'damage': dmg,
             })
         elif item['type'] in ('weapon_mastery_sap', 'weapon_mastery_vex', 'weapon_mastery_slow'):
+            if item['type'] in ('weapon_mastery_vex', 'weapon_mastery_slow'):
+                hit = item.get('hit_result') or {}
+                if not (hit.get('_damage_dealt', 0) or (hit.get('_hit_state') or {}).get('mastery_damage_dealt', 0)):
+                    return
+                from natural20.weapon_mastery import _entity_uid
+                source, target = item['source'], item['target']
+                if item['type'] == 'weapon_mastery_vex':
+                    if getattr(source, '_vex_advantage_vs', None) is None:
+                        source._vex_advantage_vs = {}
+                    source._vex_advantage_vs[str(_entity_uid(target))] = True
+                    source._vex_applied_this_turn = True
+                else:
+                    target._mastery_slow_ft = 10
+                    target._mastery_slow_from = _entity_uid(source)
             session.event_manager.received_event({
                 'event': 'weapon_mastery',
                 'mastery': item['type'].replace('weapon_mastery_', ''),
@@ -1315,6 +1330,8 @@ class AttackAction(Action):
             raise Exception('damage should is required')
 
         if hit:
+            from natural20.utils.attack_util import offer_uncanny_dodge
+            offer_uncanny_dodge(battle, target, self.source, attack_roll, self)
             if not self.hit_result:
                 if sneak_attack_roll is not None and hasattr(self.source, 'mark_sneak_attack_used'):
                     self.source.mark_sneak_attack_used(battle)
@@ -1381,6 +1398,8 @@ class AttackAction(Action):
                 self.result.extend(
                     resolve_mastery_on_hit(self, battle, target, weapon, True, damage)
                 )
+            except GameLoopControl:
+                raise
             except Exception:
                 pass
 

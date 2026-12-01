@@ -141,7 +141,8 @@ def _wild_shape_duration_rounds(druid_level):
   return hours * 600
 
 
-def _apply_beast_overlay(druid, props, set_full_hp=True, beast_id=None, replace_mental=False):
+def _apply_beast_overlay(druid, props, set_full_hp=True, beast_id=None, replace_mental=False,
+                         keep_hp_and_type=False):
   """Overlay beast statblock onto druid (no snapshot capture).
 
   Wild Shape keeps the druid's mental scores; Polymorph replaces all six
@@ -155,16 +156,18 @@ def _apply_beast_overlay(druid, props, set_full_hp=True, beast_id=None, replace_
       new_scores[k] = beast_ability[k]
   druid.ability_scores = new_scores
 
-  beast_max_hp = int(props.get('max_hp') or 1)
-  druid.properties['max_hp'] = beast_max_hp
-  if set_full_hp:
-    druid.attributes['hp'] = beast_max_hp
-  if 'max_hp' in druid.attributes:
-    druid.attributes['max_hp'] = beast_max_hp
+  if not keep_hp_and_type:
+    beast_max_hp = int(props.get('max_hp') or 1)
+    druid.properties['max_hp'] = beast_max_hp
+    if set_full_hp:
+      druid.attributes['hp'] = beast_max_hp
+    if 'max_hp' in druid.attributes:
+      druid.attributes['max_hp'] = beast_max_hp
 
   druid.properties['speed'] = props.get('speed', druid.properties.get('speed'))
   druid.properties['size'] = props.get('size', druid.properties.get('size'))
-  druid.properties['race'] = props.get('race', ['beast'])
+  if not keep_hp_and_type:
+    druid.properties['race'] = props.get('race', ['beast'])
   druid.properties['default_ac'] = props.get('default_ac',
                                               druid.properties.get('default_ac'))
   druid.properties['attributes'] = props.get('attributes', []) or []
@@ -195,9 +198,14 @@ def _apply_beast_overlay(druid, props, set_full_hp=True, beast_id=None, replace_
     druid.properties['token_image'] = beast_token_image
 
   druid.npc_actions = copy.deepcopy(props.get('actions', []))
+  druid.properties['actions'] = copy.deepcopy(props.get('actions', []))
+  if props.get('multiattack') is None:
+    druid.properties.pop('multiattack', None)
+  else:
+    druid.properties['multiattack'] = copy.deepcopy(props['multiattack'])
 
 
-def transform(druid, beast_id):
+def transform(druid, beast_id, battle=None):
   """Snapshot druid state and overlay the beast statblock onto it."""
   props = _load_beast_yaml(druid.session, beast_id)
   ruleset = getattr(getattr(druid, 'session', None), 'ruleset', None)
@@ -205,8 +213,12 @@ def transform(druid, beast_id):
                     ruleset=ruleset, circle=druid_circle(druid)):
     raise ValueError(f'beast {beast_id} not legal at druid level '
                      f'{getattr(druid, "druid_level", None)}')
+  if getattr(druid, '_wild_shape_state', None):
+    revert(druid, battle=battle)
   assume_form(druid, beast_id, props,
               duration_rounds=_wild_shape_duration_rounds(getattr(druid, 'druid_level', 2) or 2))
+  if battle and druid in battle.entities and druid.has_multiattack():
+    druid.initialize_multiattack(battle)
 
 
 def assume_form(druid, beast_id, props, *, source='wild_shape', replace_mental=False,
@@ -216,6 +228,8 @@ def assume_form(druid, beast_id, props, *, source='wild_shape', replace_mental=F
   ``source`` tags who owns the form (``wild_shape`` or ``polymorph``);
   ``meta`` is extra JSON-safe data kept on the state (e.g. caster uid).
   """
+  ruleset = getattr(getattr(druid, 'session', None), 'ruleset', None)
+  keep_hp_and_type = source == 'wild_shape' and getattr(ruleset, 'name', None) == '5e-2024'
   snapshot = {
     'ability_scores': copy.deepcopy(druid.ability_scores),
     'max_hp_property': druid.properties.get('max_hp'),
@@ -229,6 +243,8 @@ def assume_form(druid, beast_id, props, *, source='wild_shape', replace_mental=F
     'default_ac': druid.properties.get('default_ac'),
     'attributes_list': copy.deepcopy(druid.properties.get('attributes')),
     'resistances': copy.deepcopy(druid.properties.get('resistances')),
+    'actions': copy.deepcopy(druid.properties.get('actions')),
+    'multiattack': copy.deepcopy(druid.properties.get('multiattack')),
     'token': copy.deepcopy(druid.properties.get('token')),
     'token_image_property': druid.properties.get('token_image'),
     'has_token_key': 'token' in druid.properties,
@@ -236,7 +252,10 @@ def assume_form(druid, beast_id, props, *, source='wild_shape', replace_mental=F
   }
 
   _apply_beast_overlay(druid, props, set_full_hp=True, beast_id=beast_id,
-                       replace_mental=replace_mental)
+                       replace_mental=replace_mental, keep_hp_and_type=keep_hp_and_type)
+
+  if keep_hp_and_type:
+    druid.grant_temp_hp(getattr(druid, 'druid_level', 0) or 0, source=druid)
 
   druid._wild_shape_state = {
     'form': beast_id,
@@ -245,6 +264,7 @@ def assume_form(druid, beast_id, props, *, source='wild_shape', replace_mental=F
     'duration_rounds_left': duration_rounds,
     'source': source,
     'replace_mental': bool(replace_mental),
+    'keep_hp_and_type': keep_hp_and_type,
     **(meta or {}),
   }
 
@@ -269,6 +289,8 @@ def scrub_properties_for_serialization(properties, state):
     ('default_ac', 'default_ac'),
     ('attributes', 'attributes_list'),
     ('resistances', 'resistances'),
+    ('actions', 'actions'),
+    ('multiattack', 'multiattack'),
   ):
     val = snap.get(snap_key)
     if val is None:
@@ -298,7 +320,8 @@ def reapply_after_load(druid):
   if not beast:
     return
   _apply_beast_overlay(druid, beast, set_full_hp=False, beast_id=state.get('form'),
-                       replace_mental=state.get('replace_mental', False))
+                       replace_mental=state.get('replace_mental', False),
+                       keep_hp_and_type=state.get('keep_hp_and_type', False))
 
 
 def revert(druid, overflow_damage=0, battle=None):
@@ -323,7 +346,7 @@ def revert(druid, overflow_damage=0, battle=None):
   saved_hp = snap['hp_current']
   if saved_hp is None:
     saved_hp = pre_revert_max or 0
-  new_hp = max(0, saved_hp - max(0, int(overflow_damage)))
+  new_hp = druid.hp() if state.get('keep_hp_and_type') else max(0, saved_hp - max(0, int(overflow_damage)))
   druid.attributes['hp'] = new_hp
 
   for key, snap_key in (
@@ -336,8 +359,10 @@ def revert(druid, overflow_damage=0, battle=None):
     ('default_ac', 'default_ac'),
     ('attributes', 'attributes_list'),
     ('resistances', 'resistances'),
+    ('actions', 'actions'),
+    ('multiattack', 'multiattack'),
   ):
-    val = snap[snap_key]
+    val = snap.get(snap_key)
     if val is None:
       druid.properties.pop(key, None)
     else:
@@ -365,10 +390,12 @@ def revert(druid, overflow_damage=0, battle=None):
 
   druid.npc_actions = []
   druid._wild_shape_state = None
+  if battle and druid in battle.entities:
+    druid.clear_multiattack(battle)
 
   # Falling to 0 in beast form leaves the druid at 0 if overflow exceeds
   # the saved HP — humanoid form drops unconscious.
-  if new_hp <= 0 and battle is not None:
+  if new_hp <= 0 and battle is not None and not state.get('keep_hp_and_type'):
     try:
       druid.make_unconscious()
     except Exception:
