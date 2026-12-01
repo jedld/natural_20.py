@@ -289,6 +289,9 @@ conversation_item_offers:
     block_when: [offer_completed, target_has_item]
 
 # Faction/group definitions
+# Optional: groups that count as the player party for TPK calculations.
+# Without this setting, any PC or in-party sidekick counts as party.
+# party_groups: [a]
 groups:
   a:                             # Players (default group)
     default: true

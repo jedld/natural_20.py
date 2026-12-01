@@ -15,7 +15,20 @@ INVENTORY_METADATA_KEYS = (
     'payload',
     'image',
     'crafted_by',
+    'uses_remaining',
 )
+
+
+def item_unit_uses(entry, qty=None):
+    if not isinstance(entry, dict) or (entry.get('type') or entry.get('item')) != 'healers_kit':
+        return None
+    count = int(entry.get('qty', 0) if qty is None else qty)
+    uses = entry.get('uses_remaining')
+    if isinstance(uses, list):
+        return (list(uses) + [10] * count)[:count]
+    if uses is not None and count:
+        return [int(uses)] + [10] * (count - 1)
+    return [10] * count
 
 
 def _copy_inventory_metadata(source, dest):
@@ -61,6 +74,9 @@ def snapshot_inventory_entry(entry, amount=None):
             snapshot['is_container'] = True
 
     _copy_inventory_metadata(entry, snapshot)
+    uses = item_unit_uses(entry, stack_qty)
+    if uses is not None:
+        snapshot['uses_remaining'] = uses[:removed_qty]
     return snapshot
 
 
@@ -80,7 +96,7 @@ def _pool_contents(existing, received):
         if match is None:
             pooled.append(copy.deepcopy(row))
         else:
-            match['qty'] = int(match.get('qty', 0) or 0) + int(row.get('qty', 1) or 1)
+            merge_inventory_entry(match, row, int(row.get('qty', 1) or 1))
     return pooled
 
 
@@ -90,7 +106,12 @@ def merge_inventory_entry(existing_entry, received_entry, amount=1):
         add_qty = max(0, int(amount))
     except (TypeError, ValueError):
         add_qty = 0
-    existing_entry['qty'] = int(existing_entry.get('qty', 0) or 0) + add_qty
+    existing_qty = int(existing_entry.get('qty', 0) or 0)
+    existing_uses = item_unit_uses(existing_entry, existing_qty)
+    received_uses = item_unit_uses(received_entry, add_qty)
+    existing_entry['qty'] = existing_qty + add_qty
+    if existing_uses is not None:
+        existing_entry['uses_remaining'] = existing_uses + (received_uses if received_uses is not None else [10] * add_qty)
 
     if not received_entry or not isinstance(received_entry, dict):
         return existing_entry
@@ -205,7 +226,11 @@ class Inventory:
                         'qty': 0,
                         'contents': [],
                     }
+                existing_uses = item_unit_uses(self.inventory[inventory_type])
+                new_uses = item_unit_uses(inventory, inventory_qty)
                 self.inventory[inventory_type]['qty'] += inventory_qty
+                if existing_uses is not None:
+                    self.inventory[inventory_type]['uses_remaining'] = existing_uses + (new_uses or [])
                 if 'contents' in inventory:
                     existing_contents = self.inventory[inventory_type].get('contents', [])
                     for content_item in inventory.get('contents', []):
@@ -214,14 +239,11 @@ class Inventory:
                         found = False
                         for ec in existing_contents:
                             if (ec.get('type') or ec.get('item')) == content_type:
-                                ec['qty'] = ec.get('qty', 0) + content_qty
+                                merge_inventory_entry(ec, content_item, content_qty)
                                 found = True
                                 break
                         if not found:
-                            existing_contents.append({
-                                'type': content_type,
-                                'qty': content_qty,
-                            })
+                            existing_contents.append(snapshot_inventory_entry(content_item, content_qty))
                     self.inventory[inventory_type]['contents'] = existing_contents
         self._ensure_container_flags(self._resolve_session())
         return self.inventory
@@ -465,13 +487,16 @@ class Inventory:
         if not unique:
             for content in contents:
                 if (content.get('type') or content.get('item')) == content_item:
-                    content['qty'] = content.get('qty', 0) + qty
+                    merge_inventory_entry(content, source_item, qty)
                     self.inventory[item_name]['contents'] = contents
                     return True, None
 
         row = {'type': content_item, 'qty': qty}
         if isinstance(source_item, dict):
             _copy_inventory_metadata(source_item, row)
+            uses = item_unit_uses(source_item, qty)
+            if uses is not None:
+                row['uses_remaining'] = uses
         contents.append(row)
         self.inventory[item_name]['contents'] = contents
         return True, None
@@ -491,6 +516,9 @@ class Inventory:
                     contents.pop(index)
                 else:
                     content['qty'] = current_qty - qty
+                    uses = item_unit_uses(content, current_qty)
+                    if uses is not None:
+                        content['uses_remaining'] = uses[qty:]
                 self.inventory[item_name]['contents'] = contents
                 return removed
         return False

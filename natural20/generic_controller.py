@@ -265,6 +265,8 @@ class GenericController(Controller):
         if (event or {}).get('type') == 'defensive_cast':
             from natural20.spell.defensive_cast_spell import choose_defensive_cast_option
             return choose_defensive_cast_option(entity, battle, valid_actions, event)
+        if (event or {}).get('type') == 'uncanny_dodge':
+            return valid_actions[0]
         action = self._sort_actions(entity, battle, valid_actions)[0]
         return action
 

@@ -164,6 +164,7 @@ class ConditionSpellEffect:
         for status in spec.get('conditions') or []:
             if status not in target.statuses:
                 target.statuses.append(status)
+        target.incapacitated(battle=battle)
         if spec.get('charmed'):
             from natural20.utils.monster_traits import apply_charm
             apply_charm(target, self.source, duration=self.duration, repeat_save_when_harmed=False)

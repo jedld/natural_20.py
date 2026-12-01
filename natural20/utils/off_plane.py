@@ -31,6 +31,8 @@ def send_off_plane(entity, reason, source=None, incapacitated=False):
             statuses.append(reason)
         if incapacitated and 'incapacitated' not in statuses:
             statuses.append('incapacitated')
+        if incapacitated:
+            entity.incapacitated()
     _emit(entity, source, 'off_plane', reason)
     return True
 

@@ -155,4 +155,8 @@ def evaluate_spell_attack(session, entity, target, spell_properties, battle=None
         if _mirror_image(action, entity, target, attack_roll, hit, battle) is not None:
             hit = False
 
+    if hit:
+        from natural20.utils.attack_util import offer_uncanny_dodge
+        offer_uncanny_dodge(battle, target, entity, attack_roll, action, attack_index)
+
     return [hit, attack_roll, advantage_mod, cover_ac_adjustments, adv_info, events]

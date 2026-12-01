@@ -80,6 +80,27 @@ class TestPickpocketCan(_MakeSession, unittest.TestCase):
         with unittest.mock.patch.object(self.npc, 'total_actions', return_value=1):
             self.assertTrue(PickpocketAction.can(self.npc, battle))
 
+    def test_fast_hands_enables_bonus_action(self):
+        battle = MagicMock()
+        entity = MagicMock()
+        entity.total_bonus_actions.return_value = 1
+        entity.class_feature.side_effect = lambda feature: feature == 'fast_hands'
+        self.assertTrue(PickpocketBonusAction.can(entity, battle))
+        entity.total_bonus_actions.return_value = 0
+        self.assertFalse(PickpocketBonusAction.can(entity, battle))
+
+    def test_yaml_thief_gets_fast_hands_bonus_action(self):
+        from pathlib import Path
+        import yaml
+        rogue = PlayerCharacter.load(self.session, 'halfling_rogue.yml')
+        with (Path(__file__).resolve().parents[1] / 'templates/char_classes/rogue.yml').open() as source:
+            rogue.class_properties['rogue'] = yaml.safe_load(source)
+        rogue.properties['classes']['rogue'] = 3
+        rogue.properties['roguish_archetype'] = 'thief'
+        self.assertTrue(rogue.class_feature('fast_hands'))
+        with unittest.mock.patch.object(rogue, 'total_bonus_actions', return_value=1):
+            self.assertTrue(PickpocketBonusAction.can(rogue, MagicMock()))
+
     def test_pc_to_pc_blocked_in_battle(self):
         """When PC-to-PC is disabled, can() returns False for PCs in battle."""
         battle = MagicMock()

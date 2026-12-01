@@ -97,6 +97,8 @@ class SummonFamiliarAction(Action):
             # Place the familiar on the map
             item['source'].pocket_dimension.remove(familiar)
             battle_map.place(item['target'], familiar)
+            from natural20.spell.find_familiar_spell import join_familiar_battle
+            join_familiar_battle(battle, item['source'], familiar)
 
             # Add the familiar effect
             item['source'].add_casted_effect({

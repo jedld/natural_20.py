@@ -133,6 +133,7 @@ class MirrorGazeEffect:
                 self.target_uids.append(target.entity_uid)
             if 'paralyzed' not in target.statuses:
                 target.statuses.append('paralyzed')
+            target.incapacitated(battle=battle)
             target.register_event_hook('end_of_turn', self,
                                        method_name='on_target_end_of_turn',
                                        effect=self)

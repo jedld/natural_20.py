@@ -1,4 +1,5 @@
 from natural20.action import Action
+from natural20.action import AsyncReactionHandler
 from natural20.die_roll import Rollable
 import pdb
 import math
@@ -34,6 +35,55 @@ def _spell_class_key(spell_details):
         spell_class_key = f'{spell_class_key}Spell'
     return spell_class_key
 
+
+class UncannyDodgeChoice(Action):
+    def __init__(self, session, source):
+        super().__init__(session, source, 'uncanny_dodge')
+        self.as_reaction = True
+
+    def __str__(self):
+        return 'Uncanny Dodge'
+
+
+def offer_uncanny_dodge(battle, target, attacker, attack_roll, action, attack_index=None):
+    if not battle or not attack_roll or not target.class_feature('uncanny_dodge') or not target.has_reaction(battle):
+        return
+    battle_map = battle.map_for(target)
+    if attacker is target or battle_map is None or not battle_map.can_see(target, attacker):
+        return
+    if not hasattr(attack_roll, 'metadata'):
+        attack_roll.metadata = {}
+    if 'uncanny_dodge_choice' in attack_roll.metadata:
+        return
+    target_uid = str(target.entity_uid)
+    reserved = getattr(action, '_uncanny_dodge_targets', set()) if action else set()
+    if target_uid in reserved:
+        attack_roll.metadata['uncanny_dodge_choice'] = False
+        return
+    reaction_type = f'uncanny_dodge_{attack_index}' if attack_index is not None else 'uncanny_dodge'
+    stored = action.has_async_reaction_for_source(target, reaction_type) if action else False
+    if stored is not False:
+        selected = stored
+    else:
+        choice = UncannyDodgeChoice(target.session, target)
+        controller = battle.controller_for(target)
+        if controller is None:
+            selected = choice
+        else:
+            selected = controller.select_reaction(target, battle, battle_map, [choice], {
+                'type': 'uncanny_dodge', 'source': target, 'attacker': attacker,
+            })
+            if hasattr(selected, 'send'):
+                if action is None:
+                    selected.close()
+                    return
+                raise AsyncReactionHandler(target, selected, action, reaction_type)
+    use = bool(selected)
+    attack_roll.metadata['uncanny_dodge_choice'] = use
+    if use and action is not None:
+        reserved.add(target_uid)
+        action._uncanny_dodge_targets = reserved
+
 def damage_event(item, battle):
     if battle:
         session = battle.session
@@ -41,12 +91,18 @@ def damage_event(item, battle):
         session = item['source'].session
 
     target = item['target']
+    attacker = item.get('source')
+    target_map = battle.map_for(target) if battle else None
+    choice = getattr(item.get('attack_roll'), 'metadata', {}).get('uncanny_dodge_choice')
     if (
         battle
         and item.get('attack_roll') is not None
         and target.class_feature('uncanny_dodge')
         and target.has_reaction(battle)
-        and item.get('source') is not target
+        and attacker is not target
+        and target_map is not None
+        and target_map.can_see(target, attacker)
+        and choice is not False
     ):
         if hasattr(item['damage'], 'half'):
             item['damage'] = item['damage'].half()

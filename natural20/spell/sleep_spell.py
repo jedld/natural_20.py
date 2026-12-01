@@ -180,6 +180,7 @@ class SleepSpell(Spell):
         for status in ('sleep', 'unconscious', 'incapacitated'):
             if status not in target.statuses:
                 target.statuses.append(status)
+        target.incapacitated(battle=battle)
 
         if session is not None:
             session.event_manager.received_event({

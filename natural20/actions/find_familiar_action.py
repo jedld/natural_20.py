@@ -86,6 +86,9 @@ class FindFamiliarAction(Action):
         if battle and session is None:
             session = battle.session
 
+        if item['type'] in ('dismiss_familiar_temporary', 'dismiss_familiar_permanent'):
+            if battle and item['familiar'] in battle.entities:
+                battle.remove(item['familiar'])
         if item['type'] == 'dismiss_familiar_temporary':
             item['source'].pocket_dimension.append(item['familiar'])
             item['source'].remove_effect(item['effect'], opts={'event': 'dismiss_familiar'})

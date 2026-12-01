@@ -862,6 +862,10 @@ class PlayerCharacter(Entity, Fighter, Rogue, Wizard, Cleric, Paladin, Warlock, 
       if except_interact and action_type == InteractAction:
         continue
 
+      if action_type == AttackAction and _wild_shape.is_wild_shaped(self):
+        action_list.extend(self._wild_shape_attack_actions(session, battle, auto_target=auto_target))
+        continue
+
       if action_type.can(self, battle):
         if action_type == LookAction:
           action_list.append(LookAction(session, self, 'look'))
@@ -1262,6 +1266,10 @@ class PlayerCharacter(Entity, Fighter, Rogue, Wizard, Cleric, Paladin, Warlock, 
         final += blind_attack_variants(battle, self, actions)
       return final
     return actions
+
+  def clear_multiattack(self, battle):
+    from natural20.utils.multiattack import Multiattack
+    Multiattack.clear_multiattack(self, battle)
 
   def is_wild_shaped(self):
     return _wild_shape.is_wild_shaped(self)

@@ -508,6 +508,6 @@ class PickpocketBonusAction(PickpocketAction):
         if not battle or entity.total_bonus_actions(battle) <= 0:
             return False
         # Only certain classes can pickpocket as bonus action
-        if entity.class_feature('thief_fast_hands'):
+        if entity.class_feature('fast_hands') or entity.class_feature('thief_fast_hands'):
             return True
         return False

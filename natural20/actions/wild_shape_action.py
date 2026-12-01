@@ -31,7 +31,9 @@ class WildShapeAction(Action):
         if not entity.class_feature('wild_shape'):
             return False
         if ws.is_wild_shaped(entity):
-            return False
+            state = entity._wild_shape_state
+            if state.get('source') != 'wild_shape' or not state.get('keep_hp_and_type'):
+                return False
         if not getattr(entity, 'has_wild_shape', None):
             return False
         if not entity.has_wild_shape(1):
@@ -105,7 +107,7 @@ class WildShapeAction(Action):
             return
         if hasattr(druid, 'consume_wild_shape'):
             druid.consume_wild_shape(1)
-        ws.transform(druid, form)
+        ws.transform(druid, form, battle=battle)
         if battle:
             battle.consume(druid, 'bonus_action')
         if session is None:
