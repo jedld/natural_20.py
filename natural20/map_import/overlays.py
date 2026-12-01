@@ -266,13 +266,21 @@ def _detect_key_circles(
         used_boxes.add(box)
         marks.append(OverlayMark(kind="key", text=letter, box=box, confidence=round(conf, 3)))
     unused = {ch for ch in prefer_letters if ch not in seen_letters}
+    # White disc mask for re-reading leftover circles: a warm drop shadow or
+    # ring ink inside the component box distorts the glyph, so retry with the
+    # crop tightened to the disc's own white pixels.
+    gray_arr = np.asarray(rgb.convert("L"))
+    white = (gray_arr > 200) & (np.asarray(rgb).mean(axis=2) > 190)
     pairs: list[tuple[float, str, tuple[int, int, int, int]]] = []
     for box in leftover:
         if box in used_boxes:
             continue
-        crop = rgb.crop((box[0], box[1], box[2] + 1, box[3] + 1))
+        crops = [rgb.crop((box[0], box[1], box[2] + 1, box[3] + 1))]
+        disc = _disc_crop(rgb, white, box)
+        if disc is not None:
+            crops.append(disc)
         for ch in unused:
-            _letter, conf = _best_letter(crop, allowed={ch}, prefer={ch})
+            conf = max(_best_letter(crop, allowed={ch}, prefer={ch})[1] for crop in crops)
             if conf >= 0.20:
                 pairs.append((conf, ch, box))
     pairs.sort(reverse=True)
@@ -283,6 +291,34 @@ def _detect_key_circles(
         used_boxes.add(box)
         marks.append(OverlayMark(kind="key", text=letter, box=box, confidence=round(conf, 3)))
     return marks
+
+
+def _disc_crop(
+    rgb: Image.Image,
+    white: np.ndarray,
+    box: tuple[int, int, int, int],
+) -> Image.Image | None:
+    """Crop a key circle tightened to its own white disc pixels.
+
+    The red-circle component box can swallow drop-shadow or ring ink; the
+    glyph reader works far better on the disc interior alone.
+    """
+    x0, y0, x1, y1 = box
+    sub = white[y0 : y1 + 1, x0 : x1 + 1]
+    ys, xs = np.where(sub)
+    if len(ys) < 20:
+        return None
+    cy, cx = float(np.median(ys)), float(np.median(xs))
+    half = max(y1 - y0, x1 - x0) / 2.0
+    keep = (np.abs(ys - cy) <= half * 0.62) & (np.abs(xs - cx) <= half * 0.62)
+    ys, xs = ys[keep], xs[keep]
+    if len(ys) < 20:
+        return None
+    dx0, dy0 = x0 + int(xs.min()), y0 + int(ys.min())
+    dx1, dy1 = x0 + int(xs.max()), y0 + int(ys.max())
+    if dx1 <= dx0 or dy1 <= dy0:
+        return None
+    return rgb.crop((dx0, dy0, dx1 + 1, dy1 + 1))
 
 
 def _detect_compass(
