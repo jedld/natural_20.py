@@ -8,7 +8,10 @@ the caster by the safest route on its turns (AI controllers follow
 itself). At the end of each of its turns, a frightened creature that can't
 see the caster repeats the save, ending the effect on a success.
 
-Simplification: frightened creatures don't drop what they are holding.
+On a failed save the creature also drops whatever it is holding (SRD 5.1 and
+5.2.1; spell YAML ``drop_held: true``): equipped weapons and shields are
+unequipped into its pack, so its weapon attacks are unavailable until it
+picks them up again.
 """
 from __future__ import annotations
 
@@ -168,7 +171,8 @@ class FearSpell(Spell):
         frightened = []
         for creature in targets:
             if apply_fear(creature, source, save_dc=f"wisdom:{item.get('dc')}", duration=duration,
-                          label='Fear', must_flee=True):
+                          label='Fear', must_flee=True,
+                          drop_held=bool(effect.properties.get('drop_held'))):
                 frightened.append(creature)
                 effect._register_target_hook(creature, duration)
         if not frightened:
