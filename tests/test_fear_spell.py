@@ -1,7 +1,8 @@
-"""Fear: 30-ft cone, WIS save or frightened and forced to flee; repeat save only out of sight."""
+"""Fear: 30-ft cone, WIS save or drop what you're holding, frightened and forced to flee;
+repeat save only out of sight."""
 from natural20.actions.dash import DashAction
 from natural20.spell.fear_spell import FearSpell
-from natural20.utils.fear import flee_choice, flee_source, is_frightened_of
+from natural20.utils.fear import flee_choice, flee_source, held_item_names, is_frightened_of
 from tests.ranger_spell_helpers import Arena, forced_save
 
 
@@ -39,6 +40,36 @@ def test_everyone_saves_no_concentration(tmp_path):
     _cast(arena, goblin_save=30, goblin2_save=30)
     assert arena.caster.concentration is None
     assert arena.caster.spell_slots['wizard'][3] == 2
+
+
+def test_failed_save_drops_held_items(tmp_path):
+    """SRD Fear: a failed save makes the creature drop whatever it is holding
+    (weapons and shields); worn armor stays on."""
+    arena = _arena(tmp_path)
+    before = list(arena.goblin.properties['equipped'])
+    assert 'scimitar' in before and 'leather_armor' in before
+    _cast(arena, goblin_save=1, goblin2_save=30)
+    equipped = arena.goblin.properties['equipped']
+    for held in ('scimitar', 'shortbow', 'shield'):
+        assert held not in equipped
+        assert arena.goblin.item_count(held) == 1  # still in the pack, pick up-able
+    assert 'leather_armor' in equipped
+    # the goblin that saved keeps everything
+    assert 'scimitar' in arena.goblin2.properties['equipped']
+    assert held_item_names(arena.goblin) == []
+
+
+def test_save_ends_before_drop_re_applies_once(tmp_path):
+    """The end-of-turn repeat save does not drop the creature's pack again."""
+    arena = _arena(tmp_path)
+    _cast(arena)
+    equipped = arena.goblin.properties['equipped']
+    assert 'leather_armor' in equipped
+    arena.map.can_see = lambda *args, **kwargs: False
+    with forced_save(arena.goblin, 1):  # fails the repeat save, stays frightened
+        arena.goblin.resolve_trigger('end_of_turn', {'battle': arena.battle})
+    assert 'leather_armor' in arena.goblin.properties['equipped']
+    assert is_frightened_of(arena.goblin, arena.caster)
 
 
 def test_flee_choice_dashes_first(tmp_path):

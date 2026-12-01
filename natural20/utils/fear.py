@@ -60,16 +60,57 @@ def _entity_by_uid(entity, uid):
     return session.entity_by_uid(uid)
 
 
+def held_item_names(entity):
+    """Equipped item names the creature carries in its hands.
+
+    Weapons (``subtype: weapon``) and shields (``type: shield``) count as
+    held; worn armor, rings and the like do not. Item YAML can override
+    with ``drop_on_fear: true|false``.
+    """
+    session = getattr(entity, 'session', None)
+    out = []
+    for name in list(getattr(entity, 'properties', {}).get('equipped', []) or []):
+        meta = None
+        if session is not None and hasattr(session, 'load_thing'):
+            meta = session.load_thing(name)
+        meta = meta or {}
+        held = meta.get('drop_on_fear')
+        if held is None:
+            held = meta.get('subtype') == 'weapon' or meta.get('type') == 'shield'
+        if held:
+            out.append(name)
+    return out
+
+
+def drop_held_items(entity, source=None, reason=None):
+    """The creature unequips everything it is holding (SRD Fear: "drop
+    whatever it is holding"). The items stay in its pack and can be picked
+    up again with an object interaction, like a Disarming Strike. Emits a
+    ``dropped_item`` event per item. Returns the dropped names."""
+    dropped = []
+    for name in held_item_names(entity):
+        entity.unequip(name)
+        dropped.append(name)
+        _emit(entity, {
+            'source': source or entity, 'target': entity,
+            'event': 'dropped_item', 'item': name, 'reason': reason,
+        })
+    return dropped
+
+
 def apply_fear(target, source, save_dc=None, duration=None, ends_on_damage=False,
-               action_limit=False, label=None, must_flee=False):
+               action_limit=False, label=None, must_flee=False, drop_held=False):
     """Frighten ``target`` of ``source``. Returns True when the condition took hold.
 
     ``must_flee``: the creature must Dash away from ``source`` on its turns
-    (Fear spell); AI controllers honour it through ``flee_source``."""
+    (Fear spell); AI controllers honour it through ``flee_source``.
+    ``drop_held``: the creature also drops everything it is holding
+    (SRD Fear, both editions)."""
     if target is None or source is None or target.dead():
         return False
     if hasattr(target, 'immune_to_condition') and target.immune_to_condition(FRIGHTENED_STATUS, source=source):
         return False
+    dropped = drop_held_items(target, source, reason=label) if drop_held else []
     save_type, dc = None, None
     if save_dc:
         save_type, _, dc = str(save_dc).partition(':')
@@ -88,7 +129,8 @@ def apply_fear(target, source, save_dc=None, duration=None, ends_on_damage=False
     }
     target.attributes['frightened_by'] = table
     _sync_status(target)
-    _emit(target, {'source': source, 'target': target, 'event': 'frightened', 'label': label})
+    _emit(target, {'source': source, 'target': target, 'event': 'frightened', 'label': label,
+                   'dropped': dropped})
     return True
 
 

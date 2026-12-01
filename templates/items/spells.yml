@@ -3555,7 +3555,8 @@ fear:
   material: a white feather
   description: |
     A phantom image of each creature's worst fear fills a 30-foot cone. Every creature in the
-    cone must succeed on a Wisdom saving throw or become Frightened of you for the duration.
+    cone must succeed on a Wisdom saving throw or drop whatever it is holding and have the
+    Frightened condition for the duration.
     While frightened this way, a creature must spend its turns taking the Dash action and moving
     away from you by the safest route, unless it has nowhere to go. If it ends its turn where it
     can't see you, it repeats the save, ending the effect on itself on a success.
@@ -3568,6 +3569,7 @@ fear:
   range_cone: 30
   save: wisdom
   hostile: true
+  drop_held: true
   school: illusion
   type: debuff
   spell_list_classes: [Bard, Sorcerer, Warlock, Wizard]

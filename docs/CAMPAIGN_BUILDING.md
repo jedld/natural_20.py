@@ -2022,6 +2022,16 @@ auras:                               # YAML auras (class auras are built in)
   sideways or away stays legal, forced movement — pushes, drags, teleports,
   DM `/move_entity` — is unaffected). The `fear_blocks_approach` event fires
   when a path is clipped.
+  `apply_fear(..., drop_held=True)` (the **Fear** spell, spell YAML
+  `drop_held: true`) additionally makes the creature drop whatever it is
+  holding: `fear.held_item_names` treats equipped weapons (`subtype: weapon`)
+  and shields (`type: shield`) as held — worn armor and the like stay on —
+  and `fear.drop_held_items` unequips them into the creature's pack (same
+  model as the Disarming Strike maneuver, so `if: equipped:<item>` NPC
+  attacks and weapon actions disappear until it picks them up again). Each
+  drop emits a `dropped_item` event ("X drops the Y they were holding").
+  Item YAML can override the held classification with `drop_on_fear:
+  true|false`.
 - **Great Weapon Master**: after a melee critical hit or dropping a creature to
   0 HP on your turn, a bonus-action "Hew" attack with the same weapon is
   offered. Under 2024 rules, heavy weapon hits also add the proficiency bonus
