@@ -133,4 +133,13 @@ class DivineSmiteAction(Action):
 
     @staticmethod
     def apply(battle, item, session=None):
-        return SpellAction.apply(battle, item, session)
+        SpellAction.apply(battle, item, session)
+        # Smite of Protection (Oath of Devotion): half cover for the aura's
+        # allies until the start of the paladin's next turn.
+        caster = item.get('source')
+        try:
+            if caster is not None and caster.class_feature('smite_of_protection'):
+                from natural20.utils.holy_nimbus import apply_smite_of_protection
+                apply_smite_of_protection(battle, caster, session)
+        except Exception:
+            pass

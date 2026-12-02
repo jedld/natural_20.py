@@ -2065,16 +2065,26 @@ tongues:
 # --- Auto-generated SRD catalog stubs for character builder (playable via UtilityWizardSpell until implemented) ---
 aid:
   label: Aid
+  hostile: false
   casting_time: 1:action
-  components: [verbal, somatic]
-  description: SRD spell catalog entry (implementation pending).
-  duration: instant
+  components: [verbal, somatic, material]
+  material: a strip of white cloth
+  description: |
+    Your magic bolsters your allies. Choose up to three creatures within range. Each
+    target's Hit Point maximum and current Hit Points increase by 5 for the duration.
+
+    At Higher Levels. When you cast this spell using a spell slot of 3rd level or higher,
+    each target's Hit Points increase by 5 for each slot level above 2nd.
+  duration: 8h
+  duration_seconds: 28800
   level: 2
+  upcast: true
+  max_targets: 3
   name: Aid
   range: 30
   school: abjuration
-  type: utility
-  spell_list_classes: []
+  type: healing
+  spell_list_classes: [Cleric, Paladin]
   spell_class: Natural20::Aid
 alarm:
   label: Alarm
@@ -2230,15 +2240,34 @@ cloud_of_daggers:
 command:
   label: Command
   casting_time: 1:action
-  components: [verbal, somatic]
-  description: SRD spell catalog entry (implementation pending).
+  components: [verbal]
+  description: |
+    You speak a one-word command to a creature you can see within range. The target must
+    succeed on a Wisdom saving throw or follow the command on its next turn. Choose the
+    command from these options:
+
+    Approach. The target moves toward you by the shortest and most direct route, ending
+    its turn if it moves within 5 feet of you.
+
+    Drop. The target drops whatever it is holding and then ends its turn.
+
+    Flee. The target spends its turn moving away from you by the fastest available means.
+
+    Grovel. The target has the Prone condition and then ends its turn.
+
+    Halt. On its turn, the target doesn't move and takes no action or Bonus Action.
+
+    At Higher Levels. When you cast this spell using a spell slot of 2nd level or higher,
+    you can affect one additional creature for each slot level above 1st.
   duration: instant
   level: 1
+  upcast: true
+  save: wisdom
   name: Command
-  range: 30
-  school: abjuration
+  range: 60
+  school: enchantment
   type: utility
-  spell_list_classes: []
+  spell_list_classes: [Bard, Cleric, Paladin]
   spell_class: Natural20::Command
 cordon_of_arrows:
   label: Cordon Of Arrows
@@ -2513,16 +2542,35 @@ faerie_fire:
   spell_class: Natural20::FaerieFire
 find_steed:
   label: Find Steed
+  hostile: false
   casting_time: 1:action
   components: [verbal, somatic]
-  description: SRD spell catalog entry (implementation pending).
+  description: |
+    You summon an otherworldly being that appears as a loyal steed in an unoccupied space
+    of your choice within range. This creature uses the Otherworldly Steed stat block. If
+    you already have a steed from this spell, the steed is replaced by the new one. The
+    steed resembles a Large, rideable animal of your choice, such as a horse, a camel, a
+    dire wolf, or an elk. Whenever you cast the spell, choose the steed's creature
+    type (Celestial, Fey, or Fiend), which determines certain traits in the stat block.
+
+    Combat. The steed is an ally to you and your allies. In combat, it shares your
+    Initiative count, and it functions as a controlled mount while you ride it. If you
+    have the Incapacitated condition, the steed takes its turn immediately after yours
+    and acts independently, focusing on protecting you.
+
+    Disappearance of the Steed. The steed disappears if it drops to 0 Hit Points or if
+    you die. When it disappears, it leaves behind anything it was wearing or carrying.
+
+    At Higher Levels. Use the spell slot's level for the spell's level in the stat block
+    (AC 10 + the level, HP 5 + 10 per level, Fly 60 feet at level 4+, Slam 1d8 + level).
   duration: instant
   level: 2
+  upcast: true
   name: Find Steed
   range: 30
-  school: abjuration
+  school: conjuration
   type: utility
-  spell_list_classes: []
+  spell_list_classes: [Paladin]
   spell_class: Natural20::FindSteed
 find_traps:
   label: Find Traps
@@ -2939,16 +2987,27 @@ phantasmal_force:
   spell_class: Natural20::PhantasmalForce
 prayer_of_healing:
   label: Prayer Of Healing
-  casting_time: 1:action
-  components: [verbal, somatic]
-  description: SRD spell catalog entry (implementation pending).
+  hostile: false
+  casting_time: 10:minute
+  components: [verbal]
+  description: |
+    Up to five creatures of your choice who remain within range for the spell's entire
+    casting gain the benefits of a Short Rest and also regain 2d8 Hit Points. A creature
+    can't be affected by this spell again until that creature finishes a Long Rest.
+
+    At Higher Levels. When you cast this spell using a spell slot of 3rd level or higher,
+    the healing increases by 1d8 for each slot level above 2nd.
   duration: instant
   level: 2
+  upcast: true
+  heal_dice: 2d8
+  heal_dice_per_slot: 1d8
+  max_targets: 5
   name: Prayer Of Healing
   range: 30
   school: abjuration
-  type: utility
-  spell_list_classes: []
+  type: healing
+  spell_list_classes: [Cleric, Paladin]
   spell_class: Natural20::PrayerOfHealing
 produce_flame:
   label: Produce Flame
@@ -3242,14 +3301,26 @@ zone_of_truth:
   label: Zone Of Truth
   casting_time: 1:action
   components: [verbal, somatic]
-  description: SRD spell catalog entry (implementation pending).
-  duration: instant
+  description: |
+    You create a magical zone that guards against deception in a 15-foot-radius Sphere
+    centered on a point within range. Until the spell ends, a creature that enters the
+    spell's area for the first time on a turn or starts its turn there makes a Charisma
+    saving throw. On a failed save, a creature can't speak a deliberate lie while in the
+    radius. You know whether a creature succeeds or fails on this save.
+
+    An affected creature is aware of the spell and can avoid answering questions to which
+    it would normally respond with a lie. Such a creature can be evasive yet must be
+    truthful.
+  duration: 10m
+  duration_seconds: 600
   level: 2
+  save: charisma
+  radius: 15
   name: Zone Of Truth
-  range: 30
-  school: abjuration
+  range: 60
+  school: enchantment
   type: utility
-  spell_list_classes: []
+  spell_list_classes: [Cleric, Paladin]
   spell_class: Natural20::ZoneOfTruth
 spirit_guardians:
   label: Spirit Guardians

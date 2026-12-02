@@ -10,6 +10,8 @@ from natural20.spell.searing_smite_spell import SearingSmiteEffect
 from natural20.spell.shining_smite_spell import ShiningSmiteOffer
 # Imported so the Channel Divinity actions register with the class-feature registry.
 from natural20.actions import abjure_foes_action, sacred_weapon_action  # noqa: F401
+# Imported so Holy Nimbus registers with the class-feature registry.
+from natural20.actions import holy_nimbus_action  # noqa: F401
 
 if TYPE_CHECKING:
     from natural20.player_character import PlayerCharacter
@@ -194,6 +196,18 @@ class Paladin():
         for offer_class in (SearingSmiteEffect, ShiningSmiteOffer):
             self.register_event_hook('on_attack_hit', offer_class(self), 'on_attack_hit')
         self._init_paladin_channel_divinity()
+        self._init_paladin_feature_pools()
+
+    def _init_paladin_feature_pools(self):
+        """Resource pools for SRD 5.2 paladin features (the paladin is a
+        mixin class, so YAML ``resource_pools`` entries are not applied
+        automatically; the class YAML ``free_casts`` blocks reference the
+        pool names created here)."""
+        if self.class_feature('faithful_steed'):
+            self.register_resource('faithful_steed', 1, restore_on='long_rest')
+        if self.class_feature('holy_nimbus'):
+            from natural20.utils.holy_nimbus import HOLY_NIMBUS_POOL
+            self.register_resource(HOLY_NIMBUS_POOL, 1, restore_on='long_rest')
 
     def paladin_channel_divinity_max(self):
         """Channel Divinity uses from class YAML ``channel_divinity_uses`` (by paladin level)."""
