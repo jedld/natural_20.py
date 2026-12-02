@@ -1115,7 +1115,12 @@ class Entity(EntityStateEvaluator, Notable):
     def max_hp(self):
         from natural20.utils.monster_traits import max_hp_reduction
         base = self.attributes.get('max_hp', self.properties.get('max_hp', 0))
-        return max(0, base - max_hp_reduction(self))
+        base = max(0, base - max_hp_reduction(self))
+        # Stacked maximum-HP bonuses (Aid, natural20/spell/aid_spell.py).
+        if self.has_effect('max_hp_bonus'):
+            bonus = self.eval_effect('max_hp_bonus', {'stacked': True, 'value': 0}) or 0
+            base = max(0, base + int(bonus))
+        return base
 
     def set_hp(self, hp, override_max=False):
         if override_max:
@@ -3781,6 +3786,13 @@ class Entity(EntityStateEvaluator, Notable):
         if save_type in (race_save_advantage.get('abilities') or []):
             advantages.append(race_save_advantage.get('source') or 'racial_trait')
 
+        # Holy Ward (Holy Nimbus, natural20/utils/holy_nimbus.py): advantage
+        # on saves forced by a Fiend or Undead, when the caller passed
+        # opts['source'].
+        from natural20.utils.holy_nimbus import holy_ward_save_advantage
+        if holy_ward_save_advantage(self, opts.get('source')):
+            advantages.append('holy_ward')
+
         save_tags = opts.get('save_tags') or []
         if isinstance(save_tags, str):
             save_tags = [save_tags]
@@ -5555,6 +5567,9 @@ class Entity(EntityStateEvaluator, Notable):
         # Reset breath weapon usage on long rest (Dragonborn racial trait)
         if hasattr(self, 'breath_weapon_used'):
             self.breath_weapon_used = False
+        # Prayer of Healing becomes available again after a long rest.
+        from natural20.spell.prayer_of_healing_spell import clear_prayer_gate
+        clear_prayer_gate(self)
 
         # Recover spent hit dice: floor(level/2), minimum 1, capped at max
         # per die type.  PCs track per-class hit-die maxima; NPCs use a
