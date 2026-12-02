@@ -827,6 +827,65 @@ replay bug (Nov-24). Regression tests are in the same
   slashing; hit-dice formulas must stay consistent with the listed
   maximum — Nov-29 follow-up).
 
+## SRD 5.2 Paladin features and devotions (2024)
+
+- **Faithful Steed (level 5)** (`templates/rulesets/5e-2024/char_classes/paladin.yml`):
+  Find Steed is always prepared (class `free_casts` entry) and casts once
+  per Long Rest without a slot; the `faithful_steed` pool is created in
+  `natural20/entity_class/paladin.py::_init_paladin_feature_pools` (the
+  paladin is a mixin class, so YAML `resource_pools` do not apply).
+- **Find Steed** (`natural20/spell/find_steed_spell.py` +
+  `templates/npcs/otherworldly_steed.yml`) scales the Otherworldly Steed
+  block per slot level (AC 10+level, HP 5+10/level, Fly 60 at level 4+,
+  slam = caster's spell attack, 1d8+level radiant/psychic/necrotic by the
+  chosen Celestial/Fey/Fiend type), joins the caster's initiative like a
+  familiar, and replaces any previous steed on recast. The steed's bonus
+  actions (Fell Glare / Fey Step / Healing Touch) and the Life Bond are
+  documented simplifications (not automated).
+- **Smite of Protection** (`natural20/utils/holy_nimbus.py`): every
+  `DivineSmiteAction.apply` grants the paladin and allies inside the Aura
+  of Protection half cover (the generic stacked `ac_bonus` effect, +2 AC)
+  until the start of the paladin's next turn (an entity `start_of_turn`
+  hook on the caster).
+- **Holy Nimbus** (`natural20/actions/holy_nimbus_action.py`, bonus
+  action, 1/Long Rest pool `holy_nimbus`, recoverable with a level 5 slot
+  via `opts['consume_slot']`): a `HolyNimbusZone` emanation (Spirit
+  Guardians-shaped, no save) deals Charisma-mod + PB radiant to enemies
+  starting their turn in the aura, and the **Holy Ward** gives advantage
+  on saving throws *forced by a Fiend or Undead* — `Entity._roll_save_throw`
+  consults `holy_nimbus.holy_ward_save_advantage(self, opts['source'])`,
+  so save callers pass `opts['source']` whenever a creature forces the save.
+- **Feature placement**: SRD 5.2.1 prints Smite of Protection at Oath
+  level 15 and Holy Nimbus at 20; the Player's Handbook 2024 moves them to
+  3 and 11 — that overlay is
+  `expansion_packs/players_handbook_2024/char_classes/paladin.yml`
+  (`sacred_oaths.oath_of_devotion`).
+
+## Aid and max-HP bonuses
+
+Aid (`natural20/spell/aid_spell.py`) uses a generic stacked `max_hp_bonus`
+effect evaluated in both `Entity.max_hp` and `PlayerCharacter.max_hp`, so
+healing, overheal clamping and death checks see the raised maximum; the
+bonus rides on the per-cast spell properties (`aid_bonus`) and drops when
+the spell is dismissed or expires (current HP then clamp on the next
+heal/damage change, matching the SRD's "when the spell ends" wording).
+
+## Command and Zone of Truth enforcement
+
+- **Command** (`natural20/spell/command_spell.py`) attaches a
+  `CommandedEffect` (status `commanded`) that expires at the end of the
+  target's next turn (same hook pattern as `TimedConditionEffect`).
+  `GenericController` enforces it: flee reuses `utils/fear.flee_choice`,
+  grovel is `ProneAction`, halt refuses action+move, drop unequips held
+  weapons, approach re-targets the move menu on the commander. Manually
+  controlled characters get the status + a combat-log line and the DM
+  adjudicates (documented simplification).
+- **Zone of Truth** (`natural20/spell/zone_of_truth_spell.py`) is a
+  non-concentration `PersistentAoEZone`; a failed Charisma save attaches
+  an `action_restriction` effect forbidding the `speak` action kind while
+  the creature stands in the area. Truthful-but-reluctant roleplay stays
+  with the DM/chat.
+
 ## Changing edition mid-campaign
 
 Edit `game.yml` only. Treat it as a **migration**: rebuild or re-check PCs

@@ -238,6 +238,11 @@ class GenericController(Controller):
         escape = escape_action(battle, entity)
         if escape is not None:
             return escape
+        # Command (natural20/spell/command_spell.py): a creature under a
+        # one-word command obeys it instead of choosing its own action.
+        command = self._command_directive(entity)
+        if command is not None:
+            return self._command_action(entity, battle, command, available_actions)
         # Battle psychology: once its nerve has broken, a coward spends the
         # action getting away (Dash, then move_for carries it off) instead of
         # trading blows. A cornered creature has no Dash that gains distance
@@ -288,6 +293,84 @@ class GenericController(Controller):
             context.get('die'),
         )
 
+    # --- Command spell enforcement (natural20/spell/command_spell.py) ---
+
+    def _command_directive(self, entity):
+        """(command, effect) of a live CommandedEffect on ``entity``."""
+        from natural20.spell.command_spell import commanded_effect
+        effect = commanded_effect(entity)
+        if effect is None:
+            return None
+        return effect
+
+    def _command_action(self, entity, battle, effect, available_actions):
+        """select_action side of the command: halt/grovel/drop, else normal."""
+        from natural20.actions.prone_action import ProneAction
+        command = effect.command
+        if command in ('halt', 'drop', 'grovel'):
+            if command == 'grovel' and not entity.prone():
+                return ProneAction.build(self.session, entity)
+            if command == 'drop':
+                self._drop_held_weapons(entity, battle)
+            return None
+        if command == 'flee':
+            dashes = [a for a in available_actions
+                      if getattr(a, 'action_type', None) == 'dash']
+            if dashes:
+                return dashes[0]
+            return None
+        # approach: the creature may act normally (the move side closes in).
+        return None
+
+    def _drop_held_weapons(self, entity, battle):
+        """Command: Drop — drop what it is holding (weapons/shields unequipped)."""
+        dropped = []
+        for item in list(entity.equipped_items() or []):
+            if item.get('type') == 'weapon' or item.get('subtype') == 'weapon' \
+                    or item.get('type') == 'shield':
+                try:
+                    entity.unequip(item['name'])
+                    dropped.append(item['name'])
+                except Exception:
+                    pass
+        if dropped and battle is not None:
+            battle.event_manager.received_event({
+                'event': 'command_drop',
+                'source': entity,
+                'target': entity,
+                'items': dropped,
+            })
+
+    def _command_move(self, entity, battle, effect, available_moves):
+        """move_for side of the command: flee away / approach the commander."""
+        from natural20.utils.fear import flee_choice
+        command = effect.command
+        if command in ('halt', 'grovel', 'drop'):
+            return None
+        battle_map = battle.map_for(entity)
+        if battle_map is None:
+            return None
+        if command == 'flee':
+            return flee_choice(entity, battle, available_moves, source=effect.source)
+        if command == 'approach':
+            source = effect.source
+            if source not in getattr(battle_map, 'entities', {}):
+                return None
+            here = battle_map.position_of(entity)
+            target_pos = battle_map.position_of(source)
+            if battle_map.distance(here, target_pos) <= 1:
+                return None  # already adjacent: stop within 5 ft
+            best, best_dist = None, None
+            for action in available_moves:
+                if not isinstance(action, MoveAction) or not action.move_path:
+                    continue
+                end = tuple(action.move_path[-1])
+                dist = battle_map.distance(end, target_pos)
+                if best_dist is None or dist < best_dist:
+                    best, best_dist = action, dist
+            return best
+        return None
+
     def grapple_release_action(self, entity: Entity, battle) -> Optional[Action]:
         """Free release of a held creature that only costs us speed."""
         from natural20.utils.grappling import ai_release_candidates
@@ -316,6 +399,11 @@ class GenericController(Controller):
             return release
         # choose available moves at random and return it
         available_actions = self._compute_available_moves(entity, battle)
+        # Command (natural20/spell/command_spell.py): obey the order instead
+        # of picking our own position play.
+        effect = self._command_directive(entity)
+        if effect is not None:
+            return self._command_move(entity, battle, effect, available_actions)
         from natural20.utils.fear import flee_source, flee_choice
         if flee_source(entity) is not None:
             flee = flee_choice(entity, battle, available_actions)

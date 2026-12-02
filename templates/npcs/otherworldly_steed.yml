@@ -1,0 +1,43 @@
+---
+kind: Otherworldly Steed
+label: Otherworldly Steed
+# SRD 5.2.1 Otherworldly Steed stat block (Find Steed). The casting spell
+# (natural20/spell/find_steed_spell.py) rescales AC (10 + spell level), HP
+# (5 + 10 per level), the slam's attack bonus (caster's spell attack) and
+# damage (1d8 + level, radiant/psychic/necrotic by chosen type), sets the
+# creature type (celestial/fey/fiend) and grants Fly 60 at level 4+.
+description: "A loyal otherworldly steed summoned by Find Steed."
+size: large
+mountable: true
+mount_trained: true
+race:
+- celestial
+alignment: neutral
+default_ac: 12
+max_hp: 25
+hp_die: 2d10
+speed: 60
+passive_perception: 11
+token:
+ - S
+color: "#8a6cf0"
+ability:
+  str: 18
+  dex: 12
+  con: 14
+  int: 6
+  wis: 12
+  cha: 8
+cr: 0
+xp: 0
+proficiency_bonus: 2
+actions:
+  - name: otherworldly_slam
+    label: Otherworldly Slam
+    type: melee_attack
+    range: 5
+    targets: 1
+    attack: 6
+    damage: 10
+    damage_die: 1d8+6
+    damage_type: radiant

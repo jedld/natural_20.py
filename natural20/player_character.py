@@ -790,6 +790,11 @@ class PlayerCharacter(Entity, Fighter, Rogue, Wizard, Cleric, Paladin, Warlock, 
     if self.has_effect('hit_point_max_override'):
       return self.eval_effect('hit_point_max_override', { "max_hp" : _max_hp})
 
+    # Stacked maximum-HP bonuses (Aid, natural20/spell/aid_spell.py).
+    if self.has_effect('max_hp_bonus'):
+      bonus = self.eval_effect('max_hp_bonus', {'stacked': True, 'value': 0}) or 0
+      _max_hp = max(0, _max_hp + int(bonus))
+
     return _max_hp
 
   def melee_distance(self):

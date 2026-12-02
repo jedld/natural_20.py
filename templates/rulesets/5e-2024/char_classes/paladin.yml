@@ -18,9 +18,20 @@ progression:
       - divine_smite
       - channel_divinity
       - sacred_oath
+  level_5:
+    class_features:
+      - faithful_steed
   level_9:
     class_features:
       - abjure_foes
   level_11:
     class_features:
       - radiant_strikes
+# SRD 5.2.1 Level 5: Faithful Steed. Find Steed is always prepared and you
+# can cast it once without a spell slot (one use, back after a Long Rest).
+# The pool itself is created in Python (natural20/entity_class/paladin.py
+# _init_paladin_feature_pools) because the paladin is a mixin class.
+free_casts:
+  - feature: faithful_steed
+    spell: find_steed
+    pool: faithful_steed

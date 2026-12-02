@@ -124,6 +124,11 @@ def _build_spell_class_registry():
     from natural20.spell.faerie_fire_spell import FaerieFireSpell
     from natural20.spell.sanctuary_spell import SanctuarySpell
     from natural20.spell.lesser_restoration_spell import LesserRestorationSpell
+    from natural20.spell.aid_spell import AidSpell
+    from natural20.spell.command_spell import CommandSpell
+    from natural20.spell.find_steed_spell import FindSteedSpell
+    from natural20.spell.prayer_of_healing_spell import PrayerOfHealingSpell
+    from natural20.spell.zone_of_truth_spell import ZoneOfTruthSpell
     from natural20.spell.ray_of_sickness_spell import RayOfSicknessSpell
     from natural20.spell.melfs_acid_arrow_spell import MelfsAcidArrowSpell
     from natural20.spell.flaming_sphere_spell import FlamingSphereSpell
@@ -333,6 +338,11 @@ def _build_spell_class_registry():
         'FaerieFireSpell': FaerieFireSpell,
         'SanctuarySpell': SanctuarySpell,
         'LesserRestorationSpell': LesserRestorationSpell,
+        'AidSpell': AidSpell,
+        'CommandSpell': CommandSpell,
+        'FindSteedSpell': FindSteedSpell,
+        'PrayerOfHealingSpell': PrayerOfHealingSpell,
+        'ZoneOfTruthSpell': ZoneOfTruthSpell,
         'RayOfSicknessSpell': RayOfSicknessSpell,
         'FlamingSphereSpell': FlamingSphereSpell,
         'GaseousFormSpell': GaseousFormSpell,
