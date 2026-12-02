@@ -39,6 +39,8 @@ for the Natural20 D&D simulation engine.
 13. [Complete Example](#complete-example)
 14. [Procedural Dungeons](#procedural-dungeons)
 15. [Battlemap import](#battlemap-import-image--yaml)
+16. [Reaction step windows](#reaction-step-windows-mantle-of-inspiration-and-friends)
+17. [Mounted combat](#mounted-combat)
 
 ---
 
@@ -955,6 +957,11 @@ Players dismiss it by clicking anywhere.
 
 NPC template files live in `npcs/` (e.g., `npcs/goblin.yml`). The `sub_type`
 in a legend entry must match the filename (without `.yml`).
+
+To make a creature mountable, author `mountable: true`; set
+`mount_trained: true` if riders can choose to control it. Mounts are not
+inferred from creature type. See [Mounted Combat](MOUNTED_COMBAT.md) for the
+ruleset differences and VTT behavior.
 
 ```yaml
 ---

@@ -881,7 +881,13 @@ class Map(SerializableObject):
         if pos_x < 0 or pos_y < 0 or pos_x >= self.size[0] or pos_y >= self.size[1]:
             return []
         things = []
-        things.append(self.entity_at(pos_x, pos_y))
+        occupant = self.entity_at(pos_x, pos_y)
+        things.append(occupant)
+        if occupant is not None:
+            rider_uid = occupant.properties.get('rider_uid')
+            rider = self.entity_by_uid(rider_uid) if rider_uid else None
+            if rider is not None and (pos_x, pos_y) in map(tuple, self.entity_squares(rider)):
+                things.append(rider)
         for obj in self.objects_at(pos_x, pos_y, reveal_concealed=reveal_concealed):
             if obj not in things:
                 things.append(obj)
@@ -912,6 +918,17 @@ class Map(SerializableObject):
     def remove(self, entity, battle=None, move_to_object_layer=False):
         pos_x, pos_y = self.position_of(entity)
         if entity in self.entities:
+            mount_uid = entity.properties.pop('mount_uid', None)
+            if mount_uid:
+                entity.properties.pop('mount_controlled', None)
+            mount_entity = self.entity_by_uid(mount_uid) if mount_uid else None
+            if mount_entity is not None:
+                mount_entity.properties.pop('rider_uid', None)
+            rider_uid = entity.properties.pop('rider_uid', None)
+            rider = self.entity_by_uid(rider_uid) if rider_uid else None
+            if rider is not None:
+                rider.properties.pop('mount_uid', None)
+                rider.properties.pop('mount_controlled', None)
             self.entities.pop(entity)
             if move_to_object_layer:
                 self.interactable_objects[entity] = [pos_x, pos_y]
@@ -930,6 +947,8 @@ class Map(SerializableObject):
                             and getattr(occupant, 'entity_uid', None) != getattr(entity, 'entity_uid', None)):
                         continue
                     self.tokens[pos_x + ofs_x][pos_y + ofs_y] = None
+            if rider is not None:
+                self.place((pos_x, pos_y), rider, battle=battle)
         elif entity in self.interactable_objects:
             self.interactable_objects.pop(entity)
             self.objects[pos_x][pos_y].remove(entity)
@@ -956,8 +975,18 @@ class Map(SerializableObject):
     def move_to(self, entity: Entity, pos_x, pos_y, battle=None):
         if entity in self.entities:
             cur_x, cur_y = self.entities[entity]
-
-            entity_data = self.tokens[cur_x][cur_y]
+            mount_uid = entity.properties.get('mount_uid')
+            if mount_uid:
+                if not self.placeable(entity, pos_x, pos_y, battle, squeeze=False):
+                    return False
+                mount_entity = self.entity_by_uid(mount_uid)
+                if mount_entity is not None:
+                    mount_entity.properties.pop('rider_uid', None)
+                entity.properties.pop('mount_uid', None)
+                entity.properties.pop('mount_controlled', None)
+                entity_data = {'entity': entity, 'token': entity.name}
+            else:
+                entity_data = self.tokens[cur_x][cur_y]
 
             source_token_size = entity.token_size() - 1 if requires_squeeze(entity, cur_x, cur_y, self, battle) else entity.token_size()
 
@@ -968,15 +997,20 @@ class Map(SerializableObject):
                 entity.unsqueeze()
                 destination_token_size = entity.token_size()
 
-            for ofs_x in range(source_token_size):
-                for ofs_y in range(source_token_size):
-                    self.tokens[cur_x + ofs_x][cur_y + ofs_y] = None
+            if not mount_uid:
+                for ofs_x in range(source_token_size):
+                    for ofs_y in range(source_token_size):
+                        self.tokens[cur_x + ofs_x][cur_y + ofs_y] = None
 
             for ofs_x in range(destination_token_size):
                 for ofs_y in range(destination_token_size):
                     self.tokens[pos_x + ofs_x][pos_y + ofs_y] = entity_data
 
             self.entities[entity] = [pos_x, pos_y]
+            rider_uid = entity.properties.get('rider_uid')
+            rider = self.entity_by_uid(rider_uid) if rider_uid else None
+            if rider is not None:
+                self.entities[rider] = [pos_x, pos_y]
 
             for obj in self.objects_at(pos_x, pos_y):
                 if obj != entity:
@@ -1022,6 +1056,10 @@ class Map(SerializableObject):
         ledge falls: 1d6 bludgeoning per 10 ft, landing prone
         (``natural20/utils/elevation_falls.py``, docs/ELEVATION.md).
         """
+        if (entity in self.entities and entity.properties.get('rider_uid')
+                and tuple(self.entity_or_object_pos(entity)) != (pos_x, pos_y)):
+            from natural20.utils.mounted_combat import forced_mount_movement
+            forced_mount_movement(self, entity, (pos_x, pos_y), battle)
         from_sq = None
         try:
             from_sq = self.entity_or_object_pos(entity)
@@ -2833,6 +2871,13 @@ class Map(SerializableObject):
             raise ValueError('entity 1 param cannot be None')
         if entity2 is None:
             raise ValueError('entity 2 param cannot be None')
+
+        if entity_1_pos is None:
+            mount_uid = getattr(entity1, 'properties', {}).get('mount_uid')
+            entity1 = self.entity_by_uid(mount_uid) or entity1 if mount_uid else entity1
+        if entity_2_pos is None:
+            mount_uid = getattr(entity2, 'properties', {}).get('mount_uid')
+            entity2 = self.entity_by_uid(mount_uid) or entity2 if mount_uid else entity2
 
 
         # entity 1 squares

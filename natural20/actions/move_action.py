@@ -151,6 +151,14 @@ class MoveAction(Action):
     def can(entity, battle):
         # Out of combat, available_movement falls back to speed(); a 0-speed
         # state (shell defense, restrained, etc.) must still block movement.
+        if entity.properties.get('mount_uid'):
+            if not entity.properties.get('mount_controlled'):
+                return False
+            mount_entity = entity.session.entity_by_uid(entity.properties['mount_uid'])
+            if mount_entity is None or (battle is not None and entity in battle.entities
+                                        and battle.current_turn() is not entity):
+                return False
+            return mount_entity.available_movement(battle) > 0
         return entity.available_movement(battle) > 0
 
     def build_map(self):
@@ -177,6 +185,10 @@ class MoveAction(Action):
     def resolve(self, _session, map, opts=None):
         if opts is None:
             opts = {}
+
+        if self.source.properties.get('mount_uid'):
+            self.result = []
+            return self
 
         if self.move_path is None or len(self.move_path) == 0:
             if opts.get('move_path') is None:
@@ -608,14 +620,23 @@ class MoveAction(Action):
                     from natural20.environment_zones import (
                         trigger_environment_movement_step,
                     )
+                    rider_uid = item['source'].properties.get('rider_uid')
+                    rider = item['map'].entity_by_uid(rider_uid) if rider_uid else None
                     prev = None
                     for step in item['path']:
                         if battle and hasattr(battle, 'trigger_movement_step'):
                             battle.trigger_movement_step(item['source'], prev, step)
+                            if rider is not None:
+                                battle.trigger_movement_step(rider, prev, step)
                         trigger_environment_movement_step(
                             item['map'], item['source'], prev, step,
                             event_manager=session.event_manager,
                         )
+                        if rider is not None:
+                            trigger_environment_movement_step(
+                                item['map'], rider, prev, step,
+                                event_manager=session.event_manager,
+                            )
                         prev = tuple(step)
 
                     if battle:

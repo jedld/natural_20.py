@@ -227,7 +227,7 @@ class ShoveAction(Action):
 
         if item["success"]:
             if item["knock_prone"]:
-                item["target"].do_prone()
+                item["target"].do_prone(battle=battle)
             elif item.get("shove_loc"):
                 target_map = item.get("map")
                 dest = item["shove_loc"]

@@ -282,6 +282,11 @@ def compute_advantages_and_disadvantages(session, source, target, weapon,
             disadvantage.append('target_is_prone_range')
 
     if battle:
+        close_penalty_ft = weapon.get('disadvantage_within_ft_2014') if isinstance(weapon, dict) else None
+        if close_penalty_ft and getattr(getattr(session, 'ruleset', None), 'name', '5e-2014') == '5e-2014':
+            source_map = battle.map_for(source)
+            if source_map is not None and source_map.distance(source, target, entity_1_pos=source_pos) * source_map.feet_per_grid <= close_penalty_ft:
+                disadvantage.append('weapon_too_close')
         # SRD Dodge: "attack rolls against that creature have disadvantage"
         # only while the dodger can SEE the attacker. A hidden archer in the
         # dark takes no penalty from a defender who cannot perceive them at
