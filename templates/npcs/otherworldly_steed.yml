@@ -21,6 +21,7 @@ passive_perception: 11
 token:
  - S
 color: "#8a6cf0"
+token_image: token_otherworldly_steed.png
 ability:
   str: 18
   dex: 12
