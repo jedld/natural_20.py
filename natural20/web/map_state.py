@@ -308,7 +308,12 @@ def entities_from_tiles(tiles: Iterable[dict], battle_map=None,
     entities = []
     session = getattr(battle_map, 'session', None) if battle_map is not None else None
     assets_root = getattr(session, 'root_path', None) if session is not None else None
+    visible_tiles = []
     for tile in tiles:
+        visible_tiles.append(tile)
+        if tile.get('mounted_rider'):
+            visible_tiles.append(tile['mounted_rider'])
+    for tile in visible_tiles:
         token = tile.get('entity')
         uid = tile.get('id')
         if not token or not uid:
@@ -334,6 +339,11 @@ def entities_from_tiles(tiles: Iterable[dict], battle_map=None,
             'sidekick': _is_party_sidekick(session, uid),
             'line_of_sight': bool(tile.get('line_of_sight', True)),
         }
+        if tile.get('mount_uid'):
+            entry['mount_uid'] = tile['mount_uid']
+            entry['mount_size'] = tile.get('mount_size', 1)
+            entry['mount_flying'] = bool(tile.get('mount_flying'))
+            entry['mount_altitude_ft'] = float(tile.get('mount_altitude_ft') or 0.0)
         if tile.get('grappled_by') or tile.get('grappling') or tile.get('grappled'):
             entry['grappled'] = bool(tile.get('grappled'))
             entry['grappled_by'] = [ref['id'] for ref in tile.get('grappled_by') or []]

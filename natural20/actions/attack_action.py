@@ -336,7 +336,7 @@ class AttackAction(Action):
         elif item['type'] == 'save_fail':
             session.event_manager.received_event({'event': 'save_fail', 'source': item['source'], 'save_type': item['save_type'], 'roll': item['roll'], 'dc': item['dc']})
         elif item['type'] == 'prone':
-            item['source'].do_prone()
+            item['source'].do_prone(battle=battle)
         elif item['type'] == 'weapon_mastery_push':
             target = item.get('target')
             source = item.get('source')
@@ -371,7 +371,7 @@ class AttackAction(Action):
         elif item['type'] == 'weapon_mastery_topple':
             target = item.get('target')
             if target is not None and hasattr(target, 'do_prone'):
-                target.do_prone()
+                target.do_prone(battle=battle)
             session.event_manager.received_event({
                 'event': 'weapon_mastery',
                 'mastery': 'topple',
@@ -595,7 +595,7 @@ class AttackAction(Action):
                     battle_map.forced_move_to(target, push_to[0], push_to[1], battle,
                                               source=source, cause='is knocked back')
         if cfg.get('prone', True) and not target.immune_to_condition('prone'):
-            target.do_prone()
+            target.do_prone(battle=battle)
         session.event_manager.received_event(event)
 
     @staticmethod

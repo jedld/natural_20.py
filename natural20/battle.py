@@ -703,6 +703,12 @@ class Battle():
                     except (TypeError, ValueError):
                         self.dice_seed = _os_urandom_seed()
             self._start_inner(combat_order, custom_initiative)
+            from natural20.utils.mounted_combat import synchronize_controlled_mount
+            for rider in list(self.entities):
+                if rider.properties.get('mount_controlled'):
+                    mount_entity = self.entity_by_uid(rider.properties.get('mount_uid'))
+                    if mount_entity is not None:
+                        synchronize_controlled_mount(rider, mount_entity, self, begin_turn=False)
 
     def _start_inner(self, combat_order=None, custom_initiative=None):
         self.started = True
@@ -1018,6 +1024,11 @@ class Battle():
 
     def _end_turn_inner(self):
         current = self.current_turn()
+        from natural20.utils.mounted_combat import controlled_mount
+        mount_entity = controlled_mount(current, self)
+        if mount_entity is not None:
+            mount_entity.resolve_trigger('end_of_turn', {'battle': self})
+            self.trigger_event('end_of_turn', self, {'target': mount_entity})
         try:
             from natural20.weapon_mastery import expire_mastery_end_of_turn
             expire_mastery_end_of_turn(current, self)
@@ -1230,6 +1241,11 @@ class Battle():
         """
         for _ in range(len(self.combat_order)):
             current = self.current_turn()
+            from natural20.utils.mounted_combat import controlled_rider
+            if current is not None and controlled_rider(current, self) is not None:
+                self._end_of_turn_fired = None
+                self._advance_turn_index(max_rounds)
+                continue
             if current is None or not current.dead():
                 return current
             # The dead creature's next turn never starts, so tick its
@@ -1479,6 +1495,17 @@ class Battle():
         # check if action is a generator due to a yield
         if hasattr(action, 'send'):
             return action
+        from natural20.utils.mounted_combat import controlled_rider
+        rider = controlled_rider(getattr(action, 'source', None), self) if getattr(action, 'source', None) is not None else None
+        if rider is not None and not getattr(action, 'as_reaction', False):
+            from natural20.actions.dash import DashAction
+            from natural20.actions.disengage_action import DisengageAction
+            from natural20.actions.dodge_action import DodgeAction
+            from natural20.actions.move_action import MoveAction
+            if self.current_turn() is not rider or type(action) not in (MoveAction, DashAction, DisengageAction, DodgeAction):
+                raise ValueError('A controlled mount can only move, Dash, Disengage, or Dodge on its rider\'s turn')
+            if not action.can(action.source, self):
+                raise ValueError('Controlled mount cannot use that action now')
         token = ('action', str(getattr(action, 'uid', None) or id(action)))
         with undo.transaction(kind='action', label=str(action), token=token,
                               actor=getattr(action, 'source', None),
@@ -1687,6 +1714,8 @@ class Battle():
         self.settle_airborne_combatants(getattr(action, 'source', None))
 
         self.battle_log.append(action)
+        from natural20.utils.mounted_combat import process_mount_fall_reactions
+        process_mount_fall_reactions(self)
         return None
 
     def get_animation_logs(self):
@@ -2450,6 +2479,11 @@ class Battle():
             'target': target,
             'position': [cur_x, cur_y]
         }
+        if self.session.ruleset.mount_opportunity_attack_can_target_rider():
+            rider_uid = target.properties.get('rider_uid')
+            rider = self.entity_by_uid(rider_uid) if rider_uid else None
+            if rider is not None and rider in self.entities:
+                event['targets'] = [target, rider]
         if action is None:
             action = entity.trigger_event('opportunity_attack', self, self.session, self.map_for(entity), event)
             # check if action is a generator due to a yield

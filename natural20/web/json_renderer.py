@@ -936,6 +936,33 @@ class JsonRenderer:
                                         if session is not None:
                                             entity_quick = localize_quick_interact_actions(entity_quick, session)
                                         attributes['quick_interact'] = entity_quick
+                            rider_uid = entity.properties.get('rider_uid')
+                            rider = self.map.entity_by_uid(rider_uid) if rider_uid else None
+                            if rider is not None and (not entity_pov or any(
+                                    cached_can_see(viewer, rider, allow_dark_vision=True)
+                                    for viewer in entity_pov)):
+                                attributes['mounted_rider'] = {
+                                    'id': rider.entity_uid,
+                                    'entity': rider.token_image(),
+                                    'entity_size': rider.size(),
+                                    'name': rider.label(),
+                                    'label': rider.label(),
+                                    'hp': rider.hp(),
+                                    'max_hp': rider.max_hp(),
+                                    'prone': rider.prone(),
+                                    'dead': rider.dead(),
+                                    'unconscious': rider.unconscious(),
+                                    'hiding': rider.hidden() or rider.invisible(),
+                                    'is_npc': bool(rider.is_npc()),
+                                    'team': self._team_group_for(rider),
+                                    'pov_relation': self._pov_relation_for(rider, entity_pov),
+                                    'mount_uid': entity.entity_uid,
+                                    'mount_size': entity.token_size(),
+                                    'mount_flying': bool(entity.is_flying()),
+                                    'mount_altitude_ft': float(getattr(entity, 'altitude_ft', 0.0) or 0.0),
+                                    'x': x,
+                                    'y': y,
+                                }
                         attributes['terrain_tooltip'] = build_terrain_tooltip(
                             attributes, self.map, self.battle,
                             entity=entity, map_objects=object_entities,

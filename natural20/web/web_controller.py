@@ -35,10 +35,12 @@ class WebController(GenericController):
         valid_actions = []
         for action in actions:
             valid_targets = battle.valid_targets_for(entity, action)
-            if event['target'] in valid_targets:
-                action.target = event['target']
-                action.as_reaction = True
-                valid_actions.append(action)
+            for target in event.get('targets', [event['target']]):
+                if target in valid_targets:
+                    candidate = action.clone()
+                    candidate.target = target
+                    candidate.as_reaction = True
+                    valid_actions.append(candidate)
         if len(valid_actions) == 0:
             return None
         yield battle, entity, valid_actions

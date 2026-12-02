@@ -72,10 +72,12 @@ class DndenvController(Controller):
         valid_actions = []
         for action in actions:
             valid_targets = battle.valid_targets_for(entity, action)
-            if event['target'] in valid_targets:
-                action.target = event['target']
-                action.as_reaction = True
-                valid_actions.append(action)
+            for target in event.get('targets', [event['target']]):
+                if target in valid_targets:
+                    candidate = action.clone()
+                    candidate.target = target
+                    candidate.as_reaction = True
+                    valid_actions.append(candidate)
 
         selected_action = self.select_action(battle, entity, valid_actions, reaction=event)
         return selected_action

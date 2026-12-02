@@ -74,6 +74,12 @@ class Ruleset(ABC):
     def help_action_requires_adjacent(self) -> bool:
         return bool(self._override("help_action_requires_adjacent", True))
 
+    def mount_once_per_turn(self) -> bool:
+        return bool(self._override("mount_once_per_turn", True))
+
+    def mount_opportunity_attack_can_target_rider(self) -> bool:
+        return bool(self._override("mount_opportunity_attack_can_target_rider", True))
+
     # --- Spells ---
     def counterspell_resolution(self) -> str:
         """``auto_at_or_above`` (2014) or ``caster_con_save`` (2024)."""

@@ -37,4 +37,4 @@ class ProneAction(Action):
         if item["type"] == "prone":
             if battle:
                 battle.event_manager.received_event({'event': 'prone', 'source': item['source']})
-            item["source"].do_prone()
+            item["source"].do_prone(battle=battle, check_mount=False)

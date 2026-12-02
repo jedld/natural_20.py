@@ -32,6 +32,7 @@ from natural20.entity_class import wild_shape as _wild_shape
 from natural20.actions.attack_action import AttackAction, TwoWeaponAttackAction
 from natural20.actions.look_action import LookAction
 from natural20.actions.move_action import MoveAction
+from natural20.actions.mount_action import MountAction, DismountAction, MountCommandAction
 from natural20.actions.dodge_action import DodgeAction
 from natural20.actions.ready_action import ReadyAction
 from natural20.actions.first_aid_action import FirstAidAction
@@ -116,6 +117,9 @@ class PlayerCharacter(Entity, Fighter, Rogue, Wizard, Cleric, Paladin, Warlock, 
     DodgeAction,
     ReadyAction,
     MoveAction,
+    MountAction,
+    DismountAction,
+    MountCommandAction,
     ProneAction,
     SecondWindAction,
     LayOnHandsAction,
@@ -882,6 +886,9 @@ class PlayerCharacter(Entity, Fighter, Rogue, Wizard, Cleric, Paladin, Warlock, 
           action_list.append(DodgeAction(session, self, 'dodge'))
         elif action_type == ReadyAction:
           action_list.append(ReadyAction(session, self, 'ready'))
+        elif action_type in (MountAction, DismountAction, MountCommandAction):
+          if not auto_target:
+            action_list.append(action_type(session, self))
         elif action_type == DisengageAction:
           action_list.append(DisengageAction(session, self, 'disengage'))
         elif action_type == SecondWindAction:
