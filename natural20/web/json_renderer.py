@@ -148,21 +148,75 @@ class JsonRenderer:
         else:
             self.logger = logger
 
+    def _team_group_for(self, entity):
+        """Battle group (team) for an entity, or None outside battle/team play.
+
+        Used both for the border tints and for the generic ``team`` tile
+        attribute (consumed by the VTT minimap to color ally/enemy dots).
+        """
+        if self.battle and hasattr(self.battle, 'entities') and entity in self.battle.entities:
+            try:
+                return self.battle.entity_group_for(entity)
+            except Exception:
+                return None
+        return getattr(entity, 'group', None)
+
+    def _pov_relation_for(self, entity, entity_pov):
+        """'self' | 'ally' | 'enemy' for ``entity`` relative to the viewer's
+        POV entity/entities (``None`` when the viewer has no POV, e.g. the
+        DM). Consumed by the VTT minimap to color entity dots; battle
+        allies/opposing and campaign group enemies take precedence, then a
+        shared-team check, then an NPC-vs-PC fallback.
+        """
+        if entity_pov is None:
+            return None
+        if not isinstance(entity_pov, list):
+            entity_pov = [entity_pov]
+        if not entity_pov:
+            return None
+        uid = getattr(entity, 'entity_uid', None)
+        for pov in entity_pov:
+            if pov is entity or (uid is not None and getattr(pov, 'entity_uid', None) == uid):
+                return 'self'
+        pov0 = entity_pov[0]
+        if self.battle is not None:
+            try:
+                if self.battle.allies(entity, pov0):
+                    return 'ally'
+                if self.battle.opposing(entity, pov0):
+                    return 'enemy'
+            except Exception:
+                self.logger.exception('pov_relation battle check failed')
+        g_ent = self._team_group_for(entity)
+        g_pov = self._team_group_for(pov0)
+        if g_ent is not None and g_pov is not None:
+            if str(g_ent) == str(g_pov):
+                return 'ally'
+            session = getattr(self.map, 'session', None)
+            if session is not None:
+                try:
+                    if session.opposing(g_ent, g_pov):
+                        return 'enemy'
+                except Exception:
+                    pass
+            # Distinct authored groups that are neither listed allies nor
+            # battle mates read as opposing sides on the minimap.
+            return 'enemy'
+
+        def _is_npc(other):
+            return callable(getattr(other, 'is_npc', None)) and other.is_npc()
+
+        return 'enemy' if _is_npc(entity) != _is_npc(pov0) else 'ally'
+
     def _team_visuals_for(self, entity):
         web_extensions = (self.map.properties.get('extensions') or {}).get('web') or {}
         team_border_tints = web_extensions.get('team_border_tints') or {}
         if not team_border_tints:
             return None, None
 
-        group = None
-        if self.battle and hasattr(self.battle, 'entities') and entity in self.battle.entities:
-            try:
-                group = self.battle.entity_group_for(entity)
-            except Exception:
-                group = None
-
+        group = self._team_group_for(entity)
         if group is None:
-            group = getattr(entity, 'group', None)
+            return None, None
 
         tint = team_border_tints.get(group)
         if not tint:
@@ -279,14 +333,63 @@ class JsonRenderer:
                 _cover_cache[key] = v
             return v
 
+        # objects_at is queried by both tile rendering and difficult-terrain /
+        # door checks. Reuse the same result for each tile during this render.
+        _objects_cache: dict = {}
+        _map_objects_at = self.map.objects_at
+        def cached_objects_at(x, y, match=None, reveal_concealed=False):
+            match_key = tuple(match) if isinstance(match, list) else match
+            key = (x, y, match_key, bool(reveal_concealed))
+            v = _objects_cache.get(key)
+            if v is None:
+                v = _map_objects_at(
+                    x, y, match=match, reveal_concealed=reveal_concealed,
+                )
+                _objects_cache[key] = v
+            return v
+
         # Monkey-patch Map.opaque / Map.light_at / Map.cover_at so line_of_sight
-        # and can_see_square reuse this render's caches.
+        # and can_see_square reuse this render's caches. objects_at also avoids
+        # duplicate work between tile rendering and terrain/door lookups.
         _original_opaque = self.map.opaque
         _original_light_at = self.map.light_at
         _original_cover_at = self.map.cover_at
+        _original_objects_at = self.map.objects_at
         self.map.opaque = cached_opaque
         self.map.light_at = light_at
         self.map.cover_at = cached_cover_at
+        self.map.objects_at = cached_objects_at
+
+        # Per-render memoization for the entity-geometry chain:
+        # can_see_square asks entity_squares + _sight_height_above_surface per
+        # (tile, viewer), and each rebuilds token_size/size/eye_height — which
+        # used to re-scan equipped items per call. Entity positions/posture do
+        # not change mid-render, so memoize them for this render.
+        _squares_cache: dict = {}
+        _map_entity_squares = self.map.entity_squares
+        def cached_entity_squares(entity, squeeze=None):
+            key = (id(entity), None if squeeze is None else bool(squeeze))
+            v = _squares_cache.get(key)
+            if v is None:
+                v = [list(sq) for sq in _map_entity_squares(entity, squeeze=squeeze)]
+                _squares_cache[key] = v
+            # Fresh copy: callers historically got a new list each call.
+            return [sq[:] for sq in v]
+
+        _sight_height_cache: dict = {}
+        _map_sight_height = self.map._sight_height_above_surface
+        def cached_sight_height(entity):
+            key = id(entity)
+            v = _sight_height_cache.get(key)
+            if v is None:
+                v = _map_sight_height(entity)
+                _sight_height_cache[key] = v
+            return v
+
+        _original_entity_squares = self.map.entity_squares
+        _original_sight_height = self.map._sight_height_above_surface
+        self.map.entity_squares = cached_entity_squares
+        self.map._sight_height_above_surface = cached_sight_height
 
         # Per-render memoization for can_see_square (called per tile per POV entity).
         _can_see_square_cache: dict = {}
@@ -892,7 +995,14 @@ class JsonRenderer:
                                     feet_per_grid=self.map.feet_per_grid),
                                 'mirror_images': MirrorImageSpell.images_remaining_for(entity),
                                 'team_group': team_group,
-                                'team_border_tint': team_border_tint
+                                'team_border_tint': team_border_tint,
+                                # Always available battle group (independent of
+                                # any campaign team_border_tints config); the
+                                # minimap uses it to classify ally/enemy dots.
+                                'team': self._team_group_for(entity),
+                                # Relation to this viewer's POV ('self'/'ally'/
+                                # 'enemy'; None for POV-less viewers like the DM).
+                                'pov_relation': self._pov_relation_for(entity, entity_pov),
                             })
                             attributes.update(grapple_tile_attributes(entity))
                             attributes.update(death_save_tile_attributes(entity))
@@ -988,3 +1098,6 @@ class JsonRenderer:
             self.map.opaque = _original_opaque
             self.map.light_at = _original_light_at
             self.map.cover_at = _original_cover_at
+            self.map.objects_at = _original_objects_at
+            self.map.entity_squares = _original_entity_squares
+            self.map._sight_height_above_surface = _original_sight_height
