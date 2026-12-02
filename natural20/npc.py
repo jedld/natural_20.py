@@ -10,6 +10,7 @@ from natural20.actions.move_action import MoveAction
 from natural20.actions.dash import DashAction, DashBonusAction
 from natural20.actions.disengage_action import DisengageAction, DisengageBonusAction
 from natural20.actions.stand_action import StandAction
+from natural20.actions.mount_action import MountAction, DismountAction, MountCommandAction
 from natural20.actions.attack_action import AttackAction
 from natural20.actions.hide_action import HideAction, HideBonusAction
 from natural20.actions.help_action import HelpAction, HelpBonusAction
@@ -124,7 +125,7 @@ class Npc(Entity, Multiattack, Lootable, Inventory, EventLoader, Mimic):
         AttackAction, DashAction, DashBonusAction, DisengageAction,
         DisengageBonusAction, HideAction, HideBonusAction,
         DodgeAction, LookAction, MoveAction,
-        StandAction, ShoveAction, HelpAction, HelpBonusAction, UseItemAction, GroundInteractAction,
+        StandAction, MountAction, DismountAction, MountCommandAction, ShoveAction, HelpAction, HelpBonusAction, UseItemAction, GroundInteractAction,
         SpellAction, InteractAction, SpeakAction, WitchBoltSustainAction, CallLightningBoltAction, AuraOfVitalityHealAction,
         PickpocketAction, SecondWindAction, ExtinguishFlamesAction, BreakFreeAction,
         MazeEscapeAction,
@@ -444,6 +445,24 @@ class Npc(Entity, Multiattack, Lootable, Inventory, EventLoader, Mimic):
             actions.extend([s for s in self.generate_npc_attack_actions(battle, legendary_actions=True, auto_target=auto_target)])
             return actions
 
+        if battle and not opportunity_attack:
+            from natural20.utils.mounted_combat import controlled_rider
+            rider = controlled_rider(self, battle)
+            if rider is not None:
+                if battle.current_turn() is not rider or interact_only:
+                    return []
+                if MoveAction.can(self, battle):
+                    if auto_target:
+                        actions.extend(autobuild(session, MoveAction, self, battle, map=map))
+                    else:
+                        actions.append(MoveAction(session, self, 'move'))
+                for action_class, action_type in ((DashAction, 'dash'),
+                                                  (DisengageAction, 'disengage'),
+                                                  (DodgeAction, 'dodge')):
+                    if action_class.can(self, battle):
+                        actions.append(action_class(session, self, action_type))
+                return actions
+
         if battle and getattr(battle, 'legendary_phase', None) == self.entity_uid and not opportunity_attack:
             if interact_only:
                 return []
@@ -485,6 +504,9 @@ class Npc(Entity, Multiattack, Lootable, Inventory, EventLoader, Mimic):
                         actions.append(DisengageAction(session, self, "disengage"))
                     elif action_class == StandAction:
                         actions.append(StandAction(session, self, "stand"))
+                    elif action_class in (MountAction, DismountAction, MountCommandAction):
+                        if not auto_target:
+                            actions.append(action_class(session, self))
                     elif action_class == HelpAction:
                         actions.append(HelpAction(session, self, "help"))
                     elif action_class == HelpBonusAction:

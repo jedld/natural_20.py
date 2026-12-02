@@ -4,6 +4,8 @@ label: Warhorse
 # SRD 5e beast statblock for Wild Shape / Polymorph / Summon Beast forms.
 description: "A warhorse (SRD 5e beast)."
 size: large
+mountable: true
+mount_trained: true
 race:
 - beast
 alignment: unaligned

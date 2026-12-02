@@ -1534,7 +1534,7 @@ class Entity(EntityStateEvaluator, Notable):
                                     cause='dies in mid-air and drops')
                 except Exception:
                     pass
-            self.do_prone()
+            self.do_prone(battle=battle)
 
             if 'stable' in self.statuses:
                 self.statuses.remove('stable')
@@ -1730,7 +1730,7 @@ class Entity(EntityStateEvaluator, Notable):
             self.event_manager.received_event({ 'source': self, 'event': 'unconscious' })
             # print(f"{self.name} is unconscious.")
 
-            self.do_prone()
+            self.do_prone(force_mount_fall=True)
             self.statuses.append('unconscious')
             self.incapacitated()
             # PHB flying movement: an unconscious flyer is deprived of the
@@ -2502,6 +2502,8 @@ class Entity(EntityStateEvaluator, Notable):
         elif item['light']:
             return 0.5
         elif item['two_handed']:
+            if item.get('one_handed_when_mounted') and self.properties.get('mount_uid'):
+                return 1.0
             return 2.0
         else:
             return 1.0
@@ -2948,6 +2950,10 @@ class Entity(EntityStateEvaluator, Notable):
             pass
         battle.event_manager.received_event({'source': self, 'event': 'turn_status', 'battle': battle})
 
+        if self.properties.get('mount_controlled'):
+            from natural20.utils.mounted_combat import begin_controlled_turn
+            begin_controlled_turn(self, battle)
+
         if not self.has_multiattack():
             return entity_state
 
@@ -3250,19 +3256,22 @@ class Entity(EntityStateEvaluator, Notable):
             return True
         return 'reckless' in getattr(self, 'statuses', [])
     
-    def do_prone(self):
+    def do_prone(self, battle=None, force_mount_fall=False, check_mount=True):
         if not self.immune_to_condition('prone'):
             if 'prone' not in self.statuses:
                 self.statuses.append('prone')
+                if check_mount and (self.properties.get('mount_uid') or self.properties.get('rider_uid')):
+                    from natural20.utils.mounted_combat import prone_mount_or_rider
+                    prone_mount_or_rider(self, battle, force_fall=force_mount_fall)
             # PHB flying movement: a flyer knocked prone in mid-air falls
             # unless it can hover or is held aloft by magic (docs/ELEVATION.md).
             if self.flying and self.is_airborne():
-                battle = None
-                try:
-                    from natural20.utils.combat_comms import battle_for
-                    battle = battle_for(self)
-                except Exception:
-                    battle = None
+                if battle is None:
+                    try:
+                        from natural20.utils.combat_comms import battle_for
+                        battle = battle_for(self)
+                    except Exception:
+                        battle = None
                 from natural20.utils.elevation_falls import incapacitated_fall
                 incapacitated_fall(self, battle=battle, session=self.session,
                                    cause='is knocked prone in mid-air and falls')
@@ -4058,6 +4067,7 @@ class Entity(EntityStateEvaluator, Notable):
             'subtype': item.get('subtype'),
             'light': item.get('properties') and 'light' in item.get('properties', []),
             'two_handed': item.get('properties') and 'two_handed' in item.get('properties', []),
+            'one_handed_when_mounted': bool(item.get('one_handed_when_mounted')),
             'light_properties': item.get('light'),
             'proficiency_type': item.get('proficiency_type'),
             'metallic': bool(item.get('metallic')),

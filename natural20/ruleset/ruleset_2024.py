@@ -37,6 +37,12 @@ class Ruleset2024(Ruleset2014):
     def surprise_model(self) -> str:
         return self._override("surprise_model", "initiative_disadvantage")
 
+    def mount_once_per_turn(self) -> bool:
+        return bool(self._override("mount_once_per_turn", False))
+
+    def mount_opportunity_attack_can_target_rider(self) -> bool:
+        return bool(self._override("mount_opportunity_attack_can_target_rider", False))
+
     def counterspell_resolution(self) -> str:
         return self._override("counterspell_resolution", "caster_con_save")
 

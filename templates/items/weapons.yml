@@ -356,7 +356,8 @@ lance:
   flavor_text: A long cavalry spear with a vamplate guard, built to be couched under the arm and driven home at a gallop.
   proficiency_type:
     - martial
-  # SRD: two hands unless mounted; mounted combat is not modeled, so always two-handed.
+  one_handed_when_mounted: true
+  disadvantage_within_ft_2014: 5
   properties:
     - reach
     - two_handed

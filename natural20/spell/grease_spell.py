@@ -38,7 +38,7 @@ class GreaseZone(PersistentAoEZone):
         became_prone = False
 
         if not success and not entity.prone():
-            entity.do_prone()
+            entity.do_prone(battle=self.battle)
             became_prone = True
 
         self.source.session.event_manager.received_event({

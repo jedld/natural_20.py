@@ -217,10 +217,12 @@ class GenericController(Controller):
         valid_actions = []
         for action in actions:
             valid_targets = battle.valid_targets_for(entity, action)
-            if event['target'] in valid_targets:
-                action.target = event['target']
-                action.as_reaction = True
-                valid_actions.append(action)
+            for target in event.get('targets', [event['target']]):
+                if target in valid_targets:
+                    candidate = action.clone()
+                    candidate.target = target
+                    candidate.as_reaction = True
+                    valid_actions.append(candidate)
         selected_action = self.select_action(battle, entity, valid_actions )
 
         return selected_action
@@ -266,6 +268,13 @@ class GenericController(Controller):
             from natural20.spell.defensive_cast_spell import choose_defensive_cast_option
             return choose_defensive_cast_option(entity, battle, valid_actions, event)
         if (event or {}).get('type') == 'uncanny_dodge':
+            return valid_actions[0]
+        if (event or {}).get('type') == 'reaction_step':
+            # Reaction step window (Mantle of Inspiration, natural20/utils/
+            # reaction_steps.py): the candidate list was already filtered by
+            # the step heuristic — take it when stepping is worth it.
+            return valid_actions[0]
+        if (event or {}).get('type') == 'mount_fall':
             return valid_actions[0]
         action = self._sort_actions(entity, battle, valid_actions)[0]
         return action
