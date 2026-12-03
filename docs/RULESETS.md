@@ -336,6 +336,13 @@ follow).
 
 Reactions (Shield, Counterspell) are not counted.
 
+### Reaction windows (overview)
+
+How reactions are offered to humans vs AI, the per-feature `select_reaction`
+contract, ordering when several creatures react to one trigger, where an
+opportunity attack interrupts a move, save/load and replay semantics, and
+how "decline" is represented: **[REACTIONS.md](REACTIONS.md)**.
+
 ### Counterspell reaction window
 
 `SpellAction.resolve` runs `natural20/utils/counterspell.py`'s `run_counterspell_window` before a spell takes effect during a battle. Any **hostile** creature on the same map gets a `select_reaction` prompt (event `type: counterspell`, with `caster`, `spell`, `target_spell_level`) if it meets all of these conditions:
