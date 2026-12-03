@@ -549,6 +549,44 @@ class GenericController(Controller):
                 # If entity e no longer exists on map, discard
                 known_positions.pop(e, None)
 
+        self._investigate_heard_enemies(battle, entity, enemy_positions, investigate_location)
+
+    def _investigate_heard_enemies(self, battle, entity, enemy_positions, investigate_location):
+        """Seed investigation targets from enemies the creature hears but can't see.
+
+        Uses the hearing rules in ``utils/unseen_targets``: only a creature that
+        isn't hidden, within hearing range, is heard, and never by a deafened or
+        otherwise non-hearing observer or from inside magical silence. The marker
+        follows the enemy: when it is heard somewhere else or seen, the old square
+        is dropped. When it falls silent, its last heard square stays as a lead,
+        like a last-seen position.
+        """
+        from natural20.utils.unseen_targets import sensed_creatures, KIND_HEARD
+        battle_data = self._battle_data(battle, entity)
+        heard_positions = battle_data.setdefault('heard_enemy_positions', {})
+        heard_now = {}
+        try:
+            entries = sensed_creatures(battle, entity)
+        except Exception:
+            entries = []
+        for entry in entries:
+            if entry.get('kind') != KIND_HEARD:
+                continue
+            enemy = battle.entity_by_uid(entry['uid'])
+            if enemy is None or enemy in enemy_positions or not enemy.conscious():
+                continue
+            if not battle.opposing(entity, enemy):
+                continue
+            heard_now[enemy] = tuple(entry['pos'])
+        for enemy, old_loc in list(heard_positions.items()):
+            moved = enemy in heard_now and heard_now[enemy] != old_loc
+            if moved or enemy in enemy_positions or enemy.dead():
+                investigate_location.pop(old_loc, None)
+                heard_positions.pop(enemy, None)
+        for enemy, loc in heard_now.items():
+            heard_positions[enemy] = loc
+            investigate_location.setdefault(loc, {"priority": 1.0, "age": 0})
+
     def _initialize_battle_data(self, battle, entity):
         if battle not in self.battle_data:
             self.battle_data[battle] = {}
