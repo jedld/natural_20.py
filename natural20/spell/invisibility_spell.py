@@ -70,6 +70,27 @@ class InvisibilitySpell(Spell):
                 continue
             for key, value in list(store.items()):
                 store[key] = [f for f in value if f.get('effect') is not effect]
+        source = getattr(effect, 'source', None)
+        if source is not None and source.current_concentration() is effect:
+            casted = getattr(source, 'casted_effects', None) or []
+            still_active = False
+            for entry in casted:
+                if entry.get('effect') is not effect:
+                    continue
+                other = entry.get('target')
+                if other is None or other is entity:
+                    continue
+                other_effects = getattr(other, 'effects', None) or {}
+                if any(f.get('effect') is effect for f in other_effects.get('invisible', [])):
+                    still_active = True
+                    break
+            if not still_active:
+                if isinstance(casted, list):
+                    source.casted_effects = [c for c in casted if c.get('effect') is not effect]
+                if hasattr(source, 'drop_concentration'):
+                    source.drop_concentration()
+                else:
+                    source.concentration = None
 
     @staticmethod
     def attack_resolved(entity, opt=None):
@@ -81,6 +102,14 @@ class InvisibilitySpell(Spell):
 
     @staticmethod
     def spell_cast(entity, opt=None):
+        opt = opt or {}
+        effect = opt.get('effect')
+        if effect is None or not getattr(effect, 'BREAKS_ON_HOSTILE', True):
+            return
+        InvisibilitySpell._end_for_target(entity, effect)
+
+    @staticmethod
+    def dealt_damage(entity, opt=None):
         opt = opt or {}
         effect = opt.get('effect')
         if effect is None or not getattr(effect, 'BREAKS_ON_HOSTILE', True):
@@ -122,6 +151,10 @@ class InvisibilitySpell(Spell):
             )
             target.register_event_hook(
                 'spell_cast', InvisibilitySpell,
+                effect=effect, source=source, duration=duration_seconds,
+            )
+            target.register_event_hook(
+                'dealt_damage', InvisibilitySpell,
                 effect=effect, source=source, duration=duration_seconds,
             )
 
