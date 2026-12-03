@@ -64,6 +64,44 @@ class InvisibilitySpellTestCase(unittest.TestCase):
         self.caster.resolve_trigger('spell_cast', {'spell': None})
         self.assertFalse(self.caster.invisible())
 
+    def test_concentration_ends_when_single_target_attacks(self):
+        action = self._cast('invisibility', self.ally)
+        effect = action.spell_action
+        self.assertIs(self.caster.current_concentration(), effect)
+
+        self.ally.resolve_trigger('attack_resolved', {'target': self.enemy})
+        self.assertFalse(self.ally.invisible())
+        self.assertIsNone(self.caster.current_concentration())
+
+    def test_invisibility_breaks_on_dealing_damage(self):
+        self._cast('invisibility', self.ally)
+        self.assertTrue(self.ally.invisible())
+        self.ally.resolve_trigger('dealt_damage', {'target': self.enemy})
+        self.assertFalse(self.ally.invisible())
+        self.assertIsNone(self.caster.current_concentration())
+
+    def test_upcast_keeps_concentration_while_another_target_is_invisible(self):
+        action = SpellAction.build(self.session, self.caster)['next'](['invisibility', 3])
+        action = action['next']([self.ally, self.caster])
+        action.skip_consume_at_resolve = True
+        action.resolve(self.session, self.battle_map, {'battle': self.battle})
+        self.battle.commit(action)
+        effect = action.spell_action
+        self.assertTrue(self.ally.invisible())
+        self.assertTrue(self.caster.invisible())
+        self.assertIs(self.caster.current_concentration(), effect)
+
+        # One target attacks: the spell ends for it only.
+        self.ally.resolve_trigger('attack_resolved', {'target': self.enemy})
+        self.assertFalse(self.ally.invisible())
+        self.assertTrue(self.caster.invisible())
+        self.assertIs(self.caster.current_concentration(), effect)
+
+        # The last target casts a spell: the spell has ended.
+        self.caster.resolve_trigger('spell_cast', {'spell': None})
+        self.assertFalse(self.caster.invisible())
+        self.assertIsNone(self.caster.current_concentration())
+
     def test_greater_invisibility_does_not_break_on_attack_or_cast(self):
         self._cast('greater_invisibility', self.caster)
         self.assertTrue(self.caster.invisible())
