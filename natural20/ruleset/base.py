@@ -128,6 +128,15 @@ class Ruleset(ABC):
     def paladin_smite_is_spell(self) -> bool:
         return bool(self._override("paladin_smite_is_spell", False))
 
+    def paladin_spellcasting_level(self) -> int:
+        """Paladin level where Spellcasting (and spell slots) begin: 2 (2014,
+        SRD 5.1) or 1 (2024, SRD 5.2.1 Paladin Features table)."""
+        return int(self._override("paladin_spellcasting_level", 2))
+
+    def lay_on_hands_action_cost(self) -> str:
+        """Lay On Hands cost: ``action`` (2014) or ``bonus_action`` (2024)."""
+        return str(self._override("lay_on_hands_action_cost", "action"))
+
     def cleric_channel_divinity_level(self) -> int:
         return int(self._override("cleric_channel_divinity_level", 2))
 

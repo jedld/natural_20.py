@@ -280,11 +280,20 @@ overlays SRD 5.2 text/metadata onto the shared spell catalogue.
 | **Shining Smite** | Offered as post-hit BA (no 2014 counterpart, so not gated) | Same: 2d6 radiant (+1d6/slot above 2nd), target glows, attacks vs it have advantage, no Invisible benefit |
 | **Aura of Vitality** | Cast as an action, no heal on cast; BA heal usable the same turn | Cast as a **bonus action** and heals one creature on cast (that turn's pulse); Cleric/Druid/Paladin list |
 | **Shield** | +5 AC until the start of your next turn | +5 AC (unchanged in SRD 5.2.1, p. 161); engine width via `ruleset.shield_ac_bonus()` |
+| **Divine Favor** | 1d4 radiant on weapon attacks, concentration 1 h | Same dice, **no concentration** (SRD 5.2.1) |
+| **Lesser Restoration** | Action | **Bonus action** |
 
 | **Cure Wounds** | 1d8 + mod, +1d8 per slot above 1st | 2d8 + mod, +2d8 per slot above 1st |
 | **Healing Word** | 1d4 + mod, +1d4 per slot above 1st | 2d4 + mod, +2d4 per slot above 1st |
 
 Campaign-local `items/spells.yml` entries still win over the overlay for matching keys.
+
+Both editions carry SRD catalogue metadata fixes: Protection from Evil and
+Good is **Touch** range and consumes one vial of holy water (the generic
+`consumed_materials` machinery in `natural20/utils/spell_requirements.py`),
+Bless lists the holy symbol material component, and recasting Magic Weapon
+ends the previous one early (SRD "can't be cast again while active"-style
+consistency handled in `natural20/spell/magic_weapon_spell.py`).
 
 Slot healing dice are YAML-driven: `heal_dice` (base) plus `heal_dice_per_slot` times the levels above the spell's base level (`slot_healing_dice` in `natural20/spell/cure_wounds_spell.py`).
 
@@ -836,6 +845,38 @@ replay bug (Nov-24). Regression tests are in the same
 
 ## SRD 5.2 Paladin features and devotions (2024)
 
+- **Spellcasting at level 1** (`natural20/entity_class/paladin.py::PALADIN_SPELL_SLOT_TABLE_2024`
+  + `templates/rulesets/5e-2024/char_classes/paladin.yml`): the 2024 Paladin
+  gets Spellcasting at level 1 with two 1st-level slots (2014 keeps level 2 /
+  zero). The slot table is chosen by `Ruleset.name`, so the same fixture
+  characters differ per edition.
+- **Divine Smite is a spell (2024)**: `Ruleset.paladin_smite_is_spell()` gates
+  the 2024 behavior — the after-hit offer requires an unspent **Bonus
+  Action** and spends the slot at cast time like any spell (`SpellAction`-
+  style consumption inside `DivineSmiteAction`). 2014 keeps the free
+  class-feature smite. Slot-funded smites stay open to any paladin
+  spellcaster (the engine does not model paladin preparation choices).
+- **Paladin's Smite (level 2)** (`free_casts` entry + `paladins_smite` pool
+  in `_init_paladin_feature_pools`): Divine Smite becomes always prepared
+  (`extra_prepared_spells`) and gains one **slot-less cast per Long Rest**;
+  the free cast appears as a `slot_level 0` "Free Divine Smite" option in
+  the after-hit reaction menu and is paid by the pool.
+- **Lay On Hands is a Bonus Action (2024)**:
+  `Ruleset.lay_on_hands_action_cost()` (`action` in 2014, `bonus_action` in
+  2024) is honored by `LayOnHandsAction.can`/`apply`.
+- **Turn Undead (Channel Divinity)**
+  (`natural20/actions/turn_undead_action.py`): 30-ft, Wisdom save or the
+  Undead is frightened of the caster for 1 minute and *must* spend its turn
+  fleeing (no reactions, per SRD 5.1 "The turned creature can't take
+  reactions"); 2024 additionally forbids the Dash (movement-only flee, the
+  Incapacitated reading) and ends early if the caster is Incapacitated. The
+  fear ends early on damage in both editions. It rides the source-linked
+  fear table (`natural20/utils/fear.py` `apply_fear` with
+  `spends_turn_fleeing` / `no_dash` / `blocks_reaction` /
+  `end_if_source_incapacitated`), which `GenericController.select_action`
+  and `Entity.has_reaction` enforce. Destroy Undead (the 2014 CR cap) is
+  2014-only; SRD 5.2.1 has no destroy option on Turn Undead (Sear Undead is
+  a separate, still-unimplemented 2024 Cleric feature).
 - **Faithful Steed (level 5)** (`templates/rulesets/5e-2024/char_classes/paladin.yml`):
   Find Steed is always prepared (class `free_casts` entry) and casts once
   per Long Rest without a slot; the `faithful_steed` pool is created in
@@ -847,8 +888,9 @@ replay bug (Nov-24). Regression tests are in the same
   slam = caster's spell attack, 1d8+level radiant/psychic/necrotic by the
   chosen Celestial/Fey/Fiend type), joins the caster's initiative like a
   familiar, and replaces any previous steed on recast. The steed's bonus
-  actions (Fell Glare / Fey Step / Healing Touch) and the Life Bond are
-  documented simplifications (not automated).
+  actions (Fell Glare / Fey Step / Healing Touch) are PHB-only options not
+  in SRD 5.2.1; the Life Bond telepathic link stays DM-adjudicated
+  (documented simplification).
 - **Smite of Protection** (`natural20/utils/holy_nimbus.py`): every
   `DivineSmiteAction.apply` grants the paladin and allies inside the Aura
   of Protection half cover (the generic stacked `ac_bonus` effect, +2 AC)

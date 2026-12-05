@@ -69,11 +69,15 @@ class DivineFavorSpell(Spell):
             condition=lambda _e, ctx: ctx.get('weapon') is not None,
         )
 
-        if not source.current_concentration() == effect:
-            if battle is not None and hasattr(battle, 'start_concentration'):
-                battle.start_concentration(source, effect)
-            else:
-                source.concentration_on(effect)
+        # SRD 5.2.1 (5e-2024): Divine Favor no longer requires Concentration;
+        # the 2014 SRD version does. Gate on the spell metadata (the 2024
+        # templates/rulesets/5e-2024/items/spells.yml overlay clears it).
+        if effect.properties.get('concentration'):
+            if not source.current_concentration() == effect:
+                if battle is not None and hasattr(battle, 'start_concentration'):
+                    battle.start_concentration(source, effect)
+                else:
+                    source.concentration_on(effect)
 
         if session is not None:
             source.add_casted_effect({
