@@ -25,6 +25,18 @@ EFFECT_KEY = 'protection_from_evil_and_good'
 PROTECTED_TYPES = ['aberration', 'celestial', 'elemental', 'fey', 'fiend', 'undead']
 
 
+def _pfeg_range_feet(properties) -> float:
+    """SRD range is Touch; map the YAML ``range: touch`` to the 5 ft melee
+    touch used by the other touch spells' targeting."""
+    raw = (properties or {}).get('range', 'touch')
+    if isinstance(raw, str) and raw.strip().lower() == 'touch':
+        return 5
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return 5
+
+
 class ProtectionEvilAndGoodEffect:
     """Per-casting effect registered on the warded creature."""
 
@@ -105,7 +117,10 @@ class ProtectionFromEvilAndGoodSpell(Spell):
                 {
                     'type': 'select_target',
                     'num': 1,
-                    'range': self.properties.get('range', 30),
+                    # SRD range is Touch; the YAML carries `range: touch`, so
+                    # fall back to the 5 ft melee touch convention (mirrors the
+                    # hardcoded range in protection_from_poison_spell.py).
+                    'range': _pfeg_range_feet(self.properties),
                     'target_types': self.TARGET_TYPES
                 }
             ],

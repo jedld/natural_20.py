@@ -25,8 +25,13 @@ class DivineSmiteAction(Action):
         self.slot_level = slot_level
         self.spell_details = spell_details
         self.attack_result = attack_result
+        # Paladin's Smite (2024): slot_level 0 means a slot-less cast paid by
+        # this resource pool (SRD 5.2.1 p. 54).
+        self.free_cast_pool = None
 
     def label(self) -> str:
+        if self.slot_level <= 0:
+            return "Divine Smite (Free)"
         return f"Divine Smite (Level {self.slot_level})"
 
     def button_label(self) -> Optional[str]:
@@ -65,13 +70,18 @@ class DivineSmiteAction(Action):
             description='dice_roll.spells.divine_smite'
         )
 
-        consume_resource(
-            battle,
-            self.source,
-            self.spell_details,
-            cast_level=self.slot_level,
-            casting_class='paladin'
-        )
+        if self.slot_level <= 0:
+            # Paladin's Smite free cast: pay the pool, not a spell slot.
+            from natural20.utils.class_mechanics import spend_free_cast
+            spend_free_cast(self.source, self.free_cast_pool)
+        else:
+            consume_resource(
+                battle,
+                self.source,
+                self.spell_details,
+                cast_level=self.slot_level,
+                casting_class='paladin'
+            )
 
         if self.as_bonus_action and battle is not None:
             state = battle.entity_state_for(self.source)

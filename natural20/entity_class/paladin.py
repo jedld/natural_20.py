@@ -39,6 +39,11 @@ PALADIN_SPELL_SLOT_TABLE = [
         [0, 4, 3, 3, 3, 2]  # 20 - 4 slots at 1st level, 3 at 2nd, 3 at 3rd, 3 at 4th, 2 at 5th
     ]
 
+# SRD 5.2.1 (5e-2024): Spellcasting is a level 1 feature, so a level 1 paladin
+# already has two 1st-level slots. Every other row matches the 2014 table.
+PALADIN_SPELL_SLOT_TABLE_2024 = [list(row) for row in PALADIN_SPELL_SLOT_TABLE]
+PALADIN_SPELL_SLOT_TABLE_2024[0] = [0, 2]  # 1 - 2 slots at 1st level
+
 class DivineSmiteEffect:
     def __init__(self, owner):
         self.owner = owner
@@ -72,14 +77,25 @@ class DivineSmiteEffect:
         ruleset = getattr(getattr(entity, 'session', None), 'ruleset', None)
         smite_is_spell = bool(ruleset and ruleset.paladin_smite_is_spell())
 
+        free_pool = None
         # 2024: Divine Smite is a bonus-action spell after the hit.
         if smite_is_spell:
             if battle and entity.total_bonus_actions(battle) <= 0:
                 return []
+            # 2024: Divine Smite is a paladin spell (SRD 5.2.1 paladin spell
+            # list). Paladin's Smite (level 2, SRD 5.2.1 p. 54) keeps it
+            # always prepared plus grants one slot-less cast per Long Rest;
+            # that free cast is paid by the ``paladins_smite`` pool below.
+            # Slot-funded smites stay available to any paladin spellcaster
+            # (the engine does not model paladin spell preparation choices).
+            from natural20.utils.class_mechanics import free_cast_pool_for
+            free_pool = free_cast_pool_for(entity, 'divine_smite')
 
         # Divine Smite (PHB 2014) costs no action — it is triggered after a
         # successful melee weapon attack and only spends a spell slot.
         available_slots = self._available_slot_levels(entity)
+        if smite_is_spell and free_pool:
+            available_slots = [0] + list(available_slots)
         if not available_slots:
             return []
 
@@ -88,6 +104,7 @@ class DivineSmiteEffect:
             self._build_action(
                 entity, target, slot_level, spell_details, hit_result,
                 as_bonus_action=smite_is_spell,
+                free_cast_pool=(free_pool if slot_level == 0 else None),
             )
             for slot_level in available_slots
         ]
@@ -174,10 +191,12 @@ class DivineSmiteEffect:
         return True
 
     def _build_action(self, entity, target, slot_level, spell_details, hit_result,
-                      as_bonus_action: bool = False):
+                      as_bonus_action: bool = False, free_cast_pool=None):
         action = DivineSmiteAction(entity.session, entity, target, slot_level, spell_details, hit_result)
         # 2014: no action cost. 2024: bonus action spell after the hit.
         action.as_bonus_action = bool(as_bonus_action)
+        # slot_level 0: Paladin's Smite free cast, paid by the pool instead of a slot.
+        action.free_cast_pool = free_cast_pool
         return action
 
 class Paladin():
@@ -205,6 +224,9 @@ class Paladin():
         pool names created here)."""
         if self.class_feature('faithful_steed'):
             self.register_resource('faithful_steed', 1, restore_on='long_rest')
+        if self.class_feature('paladins_smite'):
+            # SRD 5.2.1 p. 54: one slot-less Divine Smite per Long Rest.
+            self.register_resource('paladins_smite', 1, restore_on='long_rest')
         if self.class_feature('holy_nimbus'):
             from natural20.utils.holy_nimbus import HOLY_NIMBUS_POOL
             self.register_resource(HOLY_NIMBUS_POOL, 1, restore_on='long_rest')
@@ -335,11 +357,17 @@ class Paladin():
             self.channel_divinity_max = max(getattr(self, 'channel_divinity_max', 0) or 0, uses)
             self.channel_divinity_count = self.channel_divinity_max
     
+    def _paladin_slot_table(self):
+        ruleset = getattr(self.session, 'ruleset', None)
+        if ruleset is not None and ruleset.paladin_spellcasting_level() <= 1:
+            return PALADIN_SPELL_SLOT_TABLE_2024
+        return PALADIN_SPELL_SLOT_TABLE
+
     def max_slots_for_paladin(self, level):
         # Column 0 of the table is a leading 0 placeholder (Paladins have
         # no cantrips), so slot levels index the row directly.
-        row = PALADIN_SPELL_SLOT_TABLE[self.paladin_level - 1]
+        row = self._paladin_slot_table()[self.paladin_level - 1]
         return row[level] if 0 <= level < len(row) else 0
 
     def reset_paladin_spell_slots(self):
-        return OrderedDict((index, slots) for index, slots in enumerate(PALADIN_SPELL_SLOT_TABLE[self.paladin_level - 1]))
+        return OrderedDict((index, slots) for index, slots in enumerate(self._paladin_slot_table()[self.paladin_level - 1]))

@@ -1,6 +1,15 @@
 from natural20.action import Action
 
 
+def lay_on_hands_cost(entity) -> str:
+    """Lay On Hands resource cost: Action (2014) or Bonus Action (SRD 5.2.1,
+    2024 paladin level 1)."""
+    ruleset = getattr(getattr(entity, 'session', None), 'ruleset', None)
+    if ruleset is not None and ruleset.lay_on_hands_action_cost() == 'bonus_action':
+        return 'bonus_action'
+    return 'action'
+
+
 class LayOnHandsAction(Action):
     def __init__(self, session, source, action_type, opts=None):
         super().__init__(session, source, action_type, opts)
@@ -17,7 +26,11 @@ class LayOnHandsAction(Action):
             return False
         if getattr(entity, 'lay_on_hands_count', 0) <= 0:
             return False
-        return battle is None or entity.total_actions(battle) > 0
+        if battle is None:
+            return True
+        if lay_on_hands_cost(entity) == 'bonus_action':
+            return entity.total_bonus_actions(battle) > 0
+        return entity.total_actions(battle) > 0
 
     def label(self):
         return 'Lay on Hands'
@@ -279,7 +292,7 @@ class LayOnHandsAction(Action):
             return
 
         if battle:
-            battle.consume(source, 'action')
+            battle.consume(source, lay_on_hands_cost(source))
 
     @staticmethod
     def describe(event):
