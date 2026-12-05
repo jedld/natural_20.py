@@ -331,5 +331,15 @@ def opportunity_attack_list(entity, current_moves, battle, map):
             if enemy.entered_melee(map, entity, *path):
                 entered_melee_range.add(enemy)
             elif enemy in entered_melee_range and not enemy.entered_melee(map, entity, *path) and not (entity.class_feature('flyby') and entity.flying):
-                left_melee_range.append({'source': enemy, 'path': index})
+                # SRD 5.2.1 pp. 185, 190: OA requires seeing the mover at the provoking square
+                # and not being Charmed by the mover.
+                provoking_pos = current_moves[index - 1] if index > 0 else path
+                charmed_by_mover = False
+                if hasattr(enemy, 'charmed_by'):
+                    try:
+                        charmed_by_mover = bool(enemy.charmed_by(entity))
+                    except Exception:
+                        charmed_by_mover = False
+                if not charmed_by_mover and map.can_see(enemy, entity, entity_2_pos=provoking_pos):
+                    left_melee_range.append({'source': enemy, 'path': index})
     return left_melee_range
