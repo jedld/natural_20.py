@@ -241,7 +241,7 @@ class GenericController(Controller):
         # Command (natural20/spell/command_spell.py): a creature under a
         # one-word command obeys it instead of choosing its own action.
         command = self._command_directive(entity)
-        if command is not None:
+        if command is not None and (battle is None or battle.current_turn() is entity):
             return self._command_action(entity, battle, command, available_actions)
         # Battle psychology: once its nerve has broken, a coward spends the
         # action getting away (Dash, then move_for carries it off) instead of
@@ -358,14 +358,16 @@ class GenericController(Controller):
                 return None
             here = battle_map.position_of(entity)
             target_pos = battle_map.position_of(source)
-            if battle_map.distance(here, target_pos) <= 1:
+            if here is None or target_pos is None:
+                return None
+            if max(abs(here[0] - target_pos[0]), abs(here[1] - target_pos[1])) <= 1:
                 return None  # already adjacent: stop within 5 ft
             best, best_dist = None, None
             for action in available_moves:
                 if not isinstance(action, MoveAction) or not action.move_path:
                     continue
                 end = tuple(action.move_path[-1])
-                dist = battle_map.distance(end, target_pos)
+                dist = max(abs(end[0] - target_pos[0]), abs(end[1] - target_pos[1]))
                 if best_dist is None or dist < best_dist:
                     best, best_dist = action, dist
             return best
