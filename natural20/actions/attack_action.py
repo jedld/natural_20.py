@@ -675,7 +675,7 @@ class AttackAction(Action):
 
             if item.get('_free_attack'):
                 item['source'].break_stealth()
-                battle.dismiss_help_for(item['target'])
+                battle.dismiss_help_for(item['target'], attacker=item['source'])
                 return
 
             if item.get('as_reaction'):
@@ -772,7 +772,7 @@ class AttackAction(Action):
                         if attack_name not in attacks:
                             attacks[attack_name] = attack_name
 
-            battle.dismiss_help_for(item['target'])
+            battle.dismiss_help_for(item['target'], attacker=item['source'])
 
     def with_advantage(self):
         return self.advantage_mod > 0

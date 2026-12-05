@@ -7,6 +7,7 @@ class HelpAction(Action):
         super().__init__(session, source, action_type, opts)
         self.target = None
         self.as_bonus_action = False
+        self.help_skill = None
 
     @staticmethod
     def can(entity, battle):
@@ -53,6 +54,7 @@ class HelpAction(Action):
             'type': 'help',
             'battle': current_battle,
             'as_bonus_action': bool(self.as_bonus_action),
+            'help_skill': self.help_skill,
         }]
         return self
 
@@ -99,12 +101,12 @@ class HelpAction(Action):
                 if source.class_feature('coordinated_strike'):
                     source._coordinated_strike_uid = getattr(target, 'entity_uid', None)
             else:
-                source.do_help(battle, target)
+                source.do_help(battle, target, skill=item.get('help_skill'))
                 if source.class_feature('inspiring_help'):
                     bonus = 2 if source.class_feature('inspiring_help_2') else 1
                     target._inspiring_help_dice = bonus
         else:
-            source.do_help(None, target)
+            source.do_help(None, target, skill=item.get('help_skill'))
 
         event_manager.received_event({
             'source': source,
