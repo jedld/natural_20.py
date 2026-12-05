@@ -72,9 +72,11 @@ spare_the_dying:
 bless:
   casting_time: 1:action
   label: Bless
+  # SRD 5.1 / 5.2.1: Components V, S, M (a holy symbol, not consumed).
   components:
     - verbal
     - somatic
+    - material
   description: |
     You bless up to three creatures of your choice within range. Whenever a target makes an attack roll or a saving throw before the spell ends, the target can roll a d4 and add the number rolled to the attack roll or saving throw.
   duration: 1m
@@ -1998,12 +2000,16 @@ protection_from_evil_and_good:
  label: Protection from Evil and Good
  casting_time: 1:action
  components: [verbal, somatic, material]
+ # SRD 5.1 / 5.2.1: Range is Touch and the material (holy water, worth 25+
+ # gp in 5.2.1) is consumed by the cast.
+ consumed_materials:
+   - {item: holy_water, qty: 1}
  description: |
    Until the spell ends, one willing creature you touch is protected against certain types of creatures: aberrations, celestials, elementals, fey, fiends, and undead. The protection grants beneficial effects to the targeted creature.
  duration: 10m
  level: 1
  name: Protection from Evil and Good
- range: 30
+ range: touch
  school: abjuration
  concentration: true
  type: buff

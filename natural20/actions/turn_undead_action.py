@@ -1,12 +1,25 @@
-"""Channel Divinity: Turn Undead (Cleric L2, D&D 5e 2014 SRD).
+"""Channel Divinity: Turn Undead (Cleric, D&D 5e).
 
-Action: Each undead within 30 ft of the cleric that can see/hear must make a
-Wisdom saving throw. On failure, the creature is *turned* for 1 minute or
-until it takes damage. While turned: must spend its turns trying to move as
-far away from the cleric as it can; cannot willingly move within 30 ft of
-the cleric; cannot take reactions; can only Dash, or Disengage if no path
-exists. (We track the status; full enforcement is opportunistic: the status
-is applied and exposed to controllers/UI.)
+2014 SRD: Each undead within 30 ft of the cleric must make a Wisdom saving
+throw. On failure, the creature is *turned* for 1 minute or until it takes
+damage. While turned: it must spend its turns trying to move as far away
+from the cleric as it can; it can't willingly move within 30 ft of the
+cleric; it can't take reactions; for its action it can use only the Dash
+action or try to escape a restraint. (We track the status; enforcement is
+opportunistic: the status is applied and exposed to controllers/UI.)
+
+5e-2024 (SRD 5.2.1, p. 51): Each undead of the cleric's choice within 30 ft
+makes a Wisdom save. On a failed save it has the Frightened and
+Incapacitated conditions for 1 minute; it tries to move as far from the
+cleric as it can on its turns. The effect ends early if the creature takes
+any damage, if the cleric has the Incapacitated condition, or if the cleric
+dies. Implemented through the source-linked fear table
+(``natural20/utils/fear.py``): Frightened + flee + ends-on-damage, plus the
+turn riders ``blocks_action`` (no Dash/Action — Incapacitated; movement-only
+flee) and ``blocks_reaction``, and ``end_if_source_incapacitated``. Undead
+immune to the Frightened condition shrug the whole effect off (the SRD
+grants the conditions, so immunity consumes it). 2024 has no Destroy Undead
+cap on this option (Sear Undead is a separate feature).
 
 Cost: one Channel Divinity use.
 """
@@ -68,7 +81,11 @@ class TurnUndeadAction(Action):
                 targets.append(candidate)
 
         dc = self.source.spell_save_dc('wisdom')
-        if hasattr(self.source, 'cleric_level'):
+        ruleset = getattr(getattr(self.source, 'session', None), 'ruleset', None)
+        is_2024 = ruleset is not None and ruleset.name == '5e-2024'
+        if hasattr(self.source, 'cleric_level') and not is_2024:
+            # SRD 5.1 Destroy Undead cap. SRD 5.2.1 has no destroy option on
+            # Turn Undead (the Cleric gets the separate Sear Undead instead).
             destroy_cr_cap = self._destroy_undead_cap(self.source.cleric_level)
         else:
             destroy_cr_cap = None
@@ -125,20 +142,28 @@ class TurnUndeadAction(Action):
                 if statuses is not None and 'dead' not in statuses:
                     statuses.append('dead')
             elif not item.get('success'):
-                statuses = getattr(target, 'statuses', None)
-                if statuses is not None and 'turned' not in statuses:
-                    statuses.append('turned')
-                if hasattr(target, 'register_effect'):
-                    try:
-                        target.register_effect(
-                            'turned',
-                            TurnUndeadAction,
-                            effect={'source': source, 'rounds_remaining': 10},
-                            source=source,
-                            duration=10,
-                        )
-                    except Exception:
-                        pass
+                # Frightened + flee + ends-on-damage + no Reactions for both
+                # editions (SRD 5.1 "The turned creature can't take
+                # reactions"); 2024 additionally forbids the Dash
+                # (Incapacitated: movement-only flee) and ends if the cleric
+                # is Incapacitated. Implemented through the source-linked
+                # fear table (natural20/utils/fear.py). Undead immune to the
+                # Frightened condition shrug the whole effect off, matching
+                # the SRD 5.2.1 wording that grants the conditions themselves.
+                ruleset = getattr(getattr(source, 'session', None), 'ruleset', None)
+                is_2024 = ruleset is not None and ruleset.name == '5e-2024'
+                from natural20.utils import fear
+                fear.apply_fear(
+                    target, source,
+                    ends_on_damage=True,
+                    must_flee=True,
+                    spends_turn_fleeing=True,
+                    no_dash=is_2024,
+                    blocks_reaction=True,
+                    end_if_source_incapacitated=is_2024,
+                    duration=60,  # 1 minute, both editions
+                    label='turn_undead',
+                )
 
             if session is not None:
                 session.event_manager.received_event({
@@ -200,6 +225,10 @@ class TurnUndeadAction(Action):
     def _target_cr(target):
         try:
             cr = target.properties.get('challenge', None)
+            if cr is None:
+                # NPC sheets may carry the rating as ``cr`` instead of the
+                # stat-block ``challenge`` key.
+                cr = target.properties.get('cr', None)
         except Exception:
             cr = None
         if cr is None:

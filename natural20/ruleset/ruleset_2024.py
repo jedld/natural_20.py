@@ -70,6 +70,12 @@ class Ruleset2024(Ruleset2014):
     def paladin_smite_is_spell(self) -> bool:
         return bool(self._override("paladin_smite_is_spell", True))
 
+    def paladin_spellcasting_level(self) -> int:
+        return int(self._override("paladin_spellcasting_level", 1))
+
+    def lay_on_hands_action_cost(self) -> str:
+        return str(self._override("lay_on_hands_action_cost", "bonus_action"))
+
     def cleric_channel_divinity_level(self) -> int:
         return int(self._override("cleric_channel_divinity_level", 1))
 
