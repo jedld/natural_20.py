@@ -690,10 +690,16 @@ class GenericController(Controller):
             return 0.0
         if current_map is None:
             return 0.0
-        for opp in opponents:
-            if current_map.can_see(opp, entity):
-                # In plain sight: the hide attempt would fail outright.
+        ruleset = getattr(getattr(entity, 'session', None), 'ruleset', None)
+        if ruleset is not None and getattr(ruleset, 'name', '') == '5e-2024':
+            can_h, _reasons = current_map.can_hide(entity, None, battle)
+            if not can_h:
                 return 0.0
+        else:
+            for opp in opponents:
+                if current_map.can_see(opp, entity):
+                    # In plain sight: the hide attempt would fail outright.
+                    return 0.0
         # Out of every foe's sight line: hiding gives real value
         # (attacks against us get disadvantage, our next attack has
         # advantage). Score it above the filler bonus actions but below
