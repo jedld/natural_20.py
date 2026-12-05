@@ -1,24 +1,44 @@
 from natural20.action import Action
+from natural20.actions.shove_action import (
+    _is_2024_ruleset,
+    _can_spend_unarmed_slot,
+    _consume_unarmed_attack_slot,
+    _grapple_shove_resolution,
+    _unarmed_save_dc,
+    auto_fails_str_dex_save,
+    choose_defender_save,
+    has_free_hand,
+)
+
 
 class GrappleAction(Action):
     def __init__(self, session, source, action_type, opts=None):
         super().__init__(session, source, action_type, opts)
         self.target = None
+        self.as_reaction = False
 
     @classmethod
     def can(cls, entity, battle, options=None):
-        return (battle is None or entity.total_actions(battle) > 0) and not entity.is_grappling()
+        as_reaction = bool((options or {}).get('as_reaction') or (options or {}).get('opportunity_attack'))
+        if not _can_spend_unarmed_slot(entity, battle, as_reaction=as_reaction):
+            return False
+        if _is_2024_ruleset(getattr(entity, 'session', None)):
+            return has_free_hand(entity)
+        return not entity.is_grappling()
 
     def __str__(self):
         return str(self.action_type).capitalize()
 
-    def validate(self, battle_map, target=None):
+    def validate(self, battle_map, target=None, battle=None):
         if target is None:
             target = self.target
         if target is None:
             self.errors.append('target is a required option for :attack')
+            return
         if (target.size_identifier() - self.source.size_identifier()) > 1:
             self.errors.append('validation.shove.invalid_target_size')
+        if _is_2024_ruleset(self.session) and not has_free_hand(self.source):
+            self.errors.append('validation.grapple.no_free_hand')
 
     def build_map(self):
         def set_target(target):
@@ -53,16 +73,37 @@ class GrappleAction(Action):
         if (target.size_identifier() - self.source.size_identifier()) > 1:
             return
 
-        strength_roll = self.source.athletics_check(battle)
-        athletics_stats = (target.athletics_proficient() * target.proficiency_bonus()) + target.str_mod()
-        acrobatics_stats = (target.acrobatics_proficient() * target.proficiency_bonus()) + target.dex_mod()
-
+        resolution = _grapple_shove_resolution(session)
+        strength_roll = None
         contested_roll = None
+        save_dc = None
         grapple_success = False
-        if target.incapacitated() or (battle and not battle.opposing(self.source, target)):
+
+        if auto_fails_str_dex_save(target, session) or (battle and not battle.opposing(self.source, target)):
             grapple_success = True
+            if resolution == 'target_saving_throw':
+                save_dc = _unarmed_save_dc(self.source)
+        elif resolution == 'target_saving_throw':
+            save_dc = _unarmed_save_dc(self.source)
+            choice = choose_defender_save(
+                target, self.source, battle, save_dc,
+                kind='grapple',
+                action=self,
+            )
+            if choice == 'fail':
+                grapple_success = True
+            else:
+                contested_roll = target.save_throw(choice, battle)
+                grapple_success = contested_roll.result() < save_dc
         else:
-            contested_roll = target.athletics_check(battle, description='die_roll.contest') if athletics_stats > acrobatics_stats else target.acrobatics_check(battle, description='die_roll.contest')
+            strength_roll = self.source.athletics_check(battle)
+            athletics_stats = (target.athletics_proficient() * target.proficiency_bonus()) + target.str_mod()
+            acrobatics_stats = (target.acrobatics_proficient() * target.proficiency_bonus()) + target.dex_mod()
+            contested_roll = (
+                target.athletics_check(battle, description='die_roll.contest')
+                if athletics_stats > acrobatics_stats
+                else target.acrobatics_check(battle, description='die_roll.contest')
+            )
             grapple_success = strength_roll.result() >= contested_roll.result()
 
         self.result = [{
@@ -72,8 +113,11 @@ class GrappleAction(Action):
             'success': grapple_success,
             'battle': battle,
             'source_roll': strength_roll,
-            'target_roll': contested_roll
+            'target_roll': contested_roll,
+            'save_dc': save_dc,
+            'as_reaction': bool(self.as_reaction),
         }]
+        return self
 
     @staticmethod
     def apply(battle, item, session=None):
@@ -93,15 +137,17 @@ class GrappleAction(Action):
                                                       "target" : item['target'],
                                                       "source" : item['source'],
                                                       "source_roll" : item['source_roll'],
-                                                      "target_roll" : item['target_roll'] })
+                                                      "target_roll" : item['target_roll'],
+                                                      "save_dc" : item.get('save_dc') })
             else:
                 session.event_manager.received_event(  { "event" : 'grapple_failure',
                                                         "target" : item['target'],
                                                         "source" : item['source'],
                                                         "source_roll" : item['source_roll'],
-                                                        "target_roll" : item['target_roll'] })
+                                                        "target_roll" : item['target_roll'],
+                                                        "save_dc" : item.get('save_dc') })
             if battle:
-                battle.consume(item['source'], 'action')
+                _consume_unarmed_attack_slot(battle, item['source'], as_reaction=bool(item.get('as_reaction')))
 
 
 class DropGrappleAction(Action):
