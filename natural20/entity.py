@@ -963,11 +963,14 @@ class Entity(EntityStateEvaluator, Notable):
             if self.poisoned():
                 disavantage_modifiers.append('poisoned')
 
-            for _, v in self.help_actions.items():
-                v.helping_with.remove(self)
-                advantage_modifiers.append('helped')
-
-            self.help_actions.clear()
+            _help_skills = getattr(self, '_help_action_skills', {})
+            for _h, v in list(self.help_actions.items()):
+                _req_skill = _help_skills.get(_h)
+                if _req_skill is None or _req_skill == skill:
+                    v.helping_with.discard(self)
+                    self.help_actions.pop(_h, None)
+                    _help_skills.pop(_h, None)
+                    advantage_modifiers.append('helped')
 
             gear_adv, gear_dis = self.equipped_skill_modifiers(skill)
             advantage_modifiers.extend(gear_adv)
@@ -1438,17 +1441,21 @@ class Entity(EntityStateEvaluator, Notable):
         else:
             return None
 
-    def do_help(self, battle, target):
+    def do_help(self, battle, target, skill=None):
         if not target:
             raise ValueError("Target is required")
 
-        # drop other help actions
-        for other_targets in self.helping_with:
-            # help_actions on the recipient is keyed by the helper; the value
-            # is the helper itself (consumed by callers via dict.values()).
+        # drop other help actions previously granted by this helper
+        for other_targets in list(self.helping_with):
             other_targets.help_actions.pop(self, None)
+            if hasattr(other_targets, '_help_action_skills'):
+                other_targets._help_action_skills.pop(self, None)
+        self.helping_with.clear()
 
         target.help_actions[self] = self
+        if not hasattr(target, '_help_action_skills'):
+            target._help_action_skills = {}
+        target._help_action_skills[self] = skill
         self.helping_with.add(target)
 
     # Checks if an item is equipped
@@ -2884,6 +2891,13 @@ class Entity(EntityStateEvaluator, Notable):
         from natural20.utils.legendary_actions import legendary_pool_size
         total_legendary_actions = legendary_pool_size(self)
 
+        # Expire Help granted by this helper at the start of the helper's next turn (SRD 5.2.1 pp. 182-183)
+        for _helped in list(self.helping_with):
+            _helped.help_actions.pop(self, None)
+            if hasattr(_helped, '_help_action_skills'):
+                _helped._help_action_skills.pop(self, None)
+        self.helping_with.clear()
+
         entity_state.update({
             'action': 1,
             'bonus_action': 1,
@@ -2916,10 +2930,7 @@ class Entity(EntityStateEvaluator, Notable):
 
         self._reset_spiritual_weapon(battle)
 
-        # clear help actions
-        for _, v in self.help_actions.items():
-            v.helping_with.remove(self)
-        self.help_actions.clear()
+        # Help expires at the start of the helper's next turn (handled above), not the recipient's.
 
         try:
             from natural20.weapon_mastery import expire_mastery_start_of_turn

@@ -1452,9 +1452,22 @@ class Battle():
             return self.entities[entity].get('help_with', {})
         return {}
 
-    def dismiss_help_for(self, entity):
-        if entity in self.entities:
+    def dismiss_help_for(self, entity, attacker=None):
+        if entity not in self.entities:
+            return
+        if attacker is None:
             self.entities[entity]['help_with'] = {}
+            return
+        help_map = self.entities[entity].get('help_with')
+        if not help_map:
+            return
+        # SRD 5.2.1 pp. 182-183: Help (Assist an Attack Roll) grants Advantage to the
+        # first qualifying ally attack roll and is consumed once; the helper's own
+        # attack does NOT qualify and preserves the mark for an ally.
+        for helper, help_type in list(help_map.items()):
+            if help_type == 'distract' and helper is not attacker and helper.conscious() and self.allies(attacker, helper):
+                help_map.pop(helper, None)
+                break
 
     # Returns opponents of entity
     # @param entity [Natural20::Entity] target entity
