@@ -2303,6 +2303,12 @@ class Entity(EntityStateEvaluator, Notable):
         if self.has_effect('slow') or 'slowed' in getattr(self, 'statuses', []):
             return False
 
+        # Turn Undead (SRD 5.1 "The turned creature can't take reactions";
+        # 2024 Incapacitated): fear-table turn rider blocks all reactions.
+        from natural20.utils.fear import blocked_from_reactions
+        if blocked_from_reactions(self):
+            return False
+
         return battle.entity_state_for(self).get('reaction', 0) > 0
 
     def has_action(self, battle):

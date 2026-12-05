@@ -99,13 +99,23 @@ def drop_held_items(entity, source=None, reason=None):
 
 
 def apply_fear(target, source, save_dc=None, duration=None, ends_on_damage=False,
-               action_limit=False, label=None, must_flee=False, drop_held=False):
+               action_limit=False, label=None, must_flee=False, drop_held=False,
+               spends_turn_fleeing=False, no_dash=False, blocks_reaction=False,
+               end_if_source_incapacitated=False):
     """Frighten ``target`` of ``source``. Returns True when the condition took hold.
 
     ``must_flee``: the creature must Dash away from ``source`` on its turns
     (Fear spell); AI controllers honour it through ``flee_source``.
     ``drop_held``: the creature also drops everything it is holding
-    (SRD Fear, both editions)."""
+    (SRD Fear, both editions).
+    ``spends_turn_fleeing`` / ``no_dash`` / ``blocks_reaction``: Turn Undead
+    riders (SRD 5.1 "turned", SRD 5.2.1 Frightened+Incapacitated): the
+    creature's turns are spent fleeing and it can't take Reactions
+    (both editions); ``no_dash`` additionally forbids the Dash — 2024's
+    Incapacitated condition leaves the flee as movement only.
+    ``end_if_source_incapacitated``: the entry also ends while ``source`` has
+    the Incapacitated condition (SRD 5.2.1 Turn Undead; dead sources are
+    already pruned for every entry)."""
     if target is None or source is None or target.dead():
         return False
     if hasattr(target, 'immune_to_condition') and target.immune_to_condition(FRIGHTENED_STATUS, source=source):
@@ -127,6 +137,14 @@ def apply_fear(target, source, save_dc=None, duration=None, ends_on_damage=False
         'must_flee': bool(must_flee),
         'label': label,
     }
+    if spends_turn_fleeing:
+        table[source.entity_uid]['spends_turn_fleeing'] = True
+    if no_dash:
+        table[source.entity_uid]['no_dash'] = True
+    if blocks_reaction:
+        table[source.entity_uid]['blocks_reaction'] = True
+    if end_if_source_incapacitated:
+        table[source.entity_uid]['end_if_source_incapacitated'] = True
     target.attributes['frightened_by'] = table
     _sync_status(target)
     _emit(target, {'source': source, 'target': target, 'event': 'frightened', 'label': label,
@@ -159,6 +177,11 @@ def active_fear_sources(entity):
         until = (info or {}).get('until')
         source = _entity_by_uid(entity, uid)
         if (until is not None and now >= int(until)) or (source is not None and source.dead()):
+            table.pop(uid, None)
+        elif (info or {}).get('end_if_source_incapacitated') and source is not None \
+                and getattr(source, 'incapacitated', lambda: False)():
+            # SRD 5.2.1 Turn Undead: the effect ends while the granting
+            # cleric has the Incapacitated condition.
             table.pop(uid, None)
     if not table:
         entity.attributes.pop('frightened_by', None)
@@ -215,6 +238,30 @@ def on_damaged_while_frightened(entity):
 def has_action_limit(entity):
     return any((_table(entity).get(uid) or {}).get('action_limit')
                for uid in active_fear_sources(entity))
+
+
+def fear_blocks(entity, flag):
+    """True when any active fear entry carries ``flag`` (Turn Undead riders)."""
+    return any((_table(entity).get(uid) or {}).get(flag)
+               for uid in active_fear_sources(entity))
+
+
+def turn_spent_fleeing(entity) -> bool:
+    """Turn Undead (both editions): the creature's turns are spent fleeing;
+    it gets no action of its own (SRD 5.1 Dash-only is handled by the flee
+    itself; SRD 5.2.1 Incapacitated forbids even that via no_dash)."""
+    return fear_blocks(entity, 'spends_turn_fleeing')
+
+
+def flee_forbids_dash(entity) -> bool:
+    """True when the flee must be movement-only (2024 Incapacitated)."""
+    return fear_blocks(entity, 'no_dash')
+
+
+def blocked_from_reactions(entity) -> bool:
+    """Turn Undead: "The turned creature can't take reactions" (SRD 5.1) /
+    Incapacitated (SRD 5.2.1)."""
+    return fear_blocks(entity, 'blocks_reaction')
 
 
 def flee_source(entity):
@@ -297,9 +344,10 @@ def flee_choice(entity, battle, actions, source=None):
     if battle_map is None or source not in getattr(battle_map, 'entities', {}):
         return None
     state = battle.entity_state_for(entity) or {}
-    for action in actions:
-        if getattr(action, 'action_type', None) == 'dash' and state.get('action', 0) > 0:
-            return action
+    if not flee_forbids_dash(entity):
+        for action in actions:
+            if getattr(action, 'action_type', None) == 'dash' and state.get('action', 0) > 0:
+                return action
     sx, sy = battle_map.position_of(source)
     here = battle_map.position_of(entity)
 

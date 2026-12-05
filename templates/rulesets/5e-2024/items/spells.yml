@@ -46,6 +46,17 @@ divine_smite:
   spell_list_group: divine
   spell_class: Natural20::DivineSmite
 
+# SRD 5.2.1 p. 125: Divine Favor is a level 1 Transmutation paladin spell
+# with no Concentration (2014 had Evocation + Concentration). The apply path
+# (natural20/spell/divine_favor_spell.py) gates Concentration on this flag.
+divine_favor:
+  school: transmutation
+  concentration: false
+
+lesser_restoration:
+  # SRD 5.2.1 p. 144: Casting Time is a Bonus Action (2014: an action).
+  casting_time: 1:bonus_action
+
 true_strike:
   label: True Strike
   casting_time: 1:action

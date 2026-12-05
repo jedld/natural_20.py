@@ -234,6 +234,11 @@ class GenericController(Controller):
         # unconscious, dead) can't take actions; return None so the turn ends.
         if getattr(entity, 'incapacitated', lambda: False)():
             return None
+        # Turn Undead (natural20/actions/turn_undead_action.py): a turned
+        # creature's turns are spent fleeing; it takes no action of its own.
+        from natural20.utils.fear import flee_source, turn_spent_fleeing
+        if flee_source(entity) is not None and turn_spent_fleeing(entity):
+            return None
         from natural20.utils.escape_plan import escape_action
         escape = escape_action(battle, entity)
         if escape is not None:
