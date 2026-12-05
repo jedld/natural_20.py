@@ -49,6 +49,145 @@ def _grapple_shove_resolution(session):
 def _unarmed_save_dc(source):
     return 8 + int(source.str_mod()) + int(source.proficiency_bonus())
 
+AUTO_FAIL_STR_DEX_CONDITIONS = ("paralyzed", "petrified", "stunned", "unconscious")
+
+
+def _is_2024_ruleset(session) -> bool:
+    ruleset = getattr(session, "ruleset", None) if session else None
+    return bool(ruleset and getattr(ruleset, "name", "") == "5e-2024")
+
+
+def auto_fails_str_dex_save(target, session=None) -> bool:
+    """SRD 5.2.1 pp. 184, 190: only Paralyzed, Petrified, Stunned, and Unconscious
+    auto-fail STR/DEX saves under 5e-2024; Incapacitated alone does not.
+    Under 5e-2014, keep legacy target.incapacitated()."""
+    if _is_2024_ruleset(session or getattr(target, "session", None)):
+        statuses = set(getattr(target, "statuses", None) or ())
+        if statuses.intersection(AUTO_FAIL_STR_DEX_CONDITIONS):
+            return True
+        for cond in AUTO_FAIL_STR_DEX_CONDITIONS:
+            fn = getattr(target, cond, None)
+            if callable(fn):
+                try:
+                    if fn():
+                        return True
+                except Exception:
+                    pass
+        return False
+    return bool(target.incapacitated())
+
+
+def has_free_hand(entity) -> bool:
+    """SRD 5.2.1 p. 182: Grapple requires at least one free hand."""
+    if entity is None:
+        return False
+    fn = getattr(entity, "used_hand_slots", None)
+    if callable(fn):
+        try:
+            # Creatures with 2 hands have a free hand when used_hand_slots <= 1.0
+            # (grappling occupies one hand in addition to held weapons/shield).
+            used = float(fn() or 0.0)
+            grappling_count = len(getattr(entity, "grapples", None) or [])
+            return (used + grappling_count) <= 1.0
+        except Exception:
+            pass
+    return not entity.is_grappling()
+
+
+def _consume_unarmed_attack_slot(battle, source, as_reaction=False):
+    """Spend Reaction (for OA), or an Extra Attack slot if active, or the Attack Action
+    (opening remaining Extra Attack slots for level 5+ martial heroes)."""
+    if battle is None:
+        return
+    if as_reaction:
+        battle.consume(source, "reaction")
+        return
+    state = battle.entity_state_for(source)
+    if state is not None:
+        try:
+            extra_left = int(state.get("extra_attacks_remaining") or 0)
+        except (TypeError, ValueError):
+            extra_left = 0
+        if extra_left > 0:
+            state["extra_attacks_remaining"] = extra_left - 1
+            return
+    battle.consume(source, "action")
+    if state is not None and _is_2024_ruleset(getattr(battle, "session", None)):
+        try:
+            from natural20.sidekick import extra_attack_count
+            attacks_per_action = int(extra_attack_count(source) or 1)
+        except Exception:
+            attacks_per_action = 1
+        if attacks_per_action > 1:
+            state["extra_attacks_remaining"] = max(
+                int(state.get("extra_attacks_remaining") or 0),
+                attacks_per_action - 1,
+            )
+
+
+def _can_spend_unarmed_slot(entity, battle, as_reaction=False) -> bool:
+    if battle is None:
+        return True
+    if as_reaction:
+        return bool(entity.has_reaction(battle))
+    if entity.total_actions(battle) > 0:
+        return True
+    state = battle.entity_state_for(entity)
+    if state is not None:
+        try:
+            return int(state.get("extra_attacks_remaining") or 0) > 0
+        except (TypeError, ValueError):
+            return False
+    return False
+
+
+def choose_defender_save(target, source, battle, save_dc, kind="shove", action=None):
+    """Zero-cost defender choice under 5e-2024 (SRD pp. 182, 190):
+    returns one of 'strength', 'dexterity', or 'fail'.
+    Does NOT require reaction > 0. Interactive controllers may answer via
+    select_reaction with type 'grapple_shove_save' (supporting AsyncReactionHandler)."""
+    if battle is not None and not battle.opposing(source, target):
+        # Willing ally defaults to voluntarily failing unless interactive controller overrides.
+        default_choice = "fail"
+    else:
+        str_mod = target.saving_throw_mod("strength")
+        dex_mod = target.saving_throw_mod("dexterity")
+        default_choice = "strength" if str_mod >= dex_mod else "dexterity"
+
+    if battle is None:
+        return default_choice
+
+    controller = battle.controller_for(target)
+    if controller is None or not hasattr(controller, "select_reaction"):
+        return default_choice
+
+    # Only prompt interactive / explicit defender-choice controllers; GenericController uses optimal default.
+    from natural20.generic_controller import GenericController
+    if isinstance(controller, GenericController) and not getattr(controller, "prompt_defender_save", False):
+        return default_choice
+
+    event = {
+        "type": "grapple_shove_save",
+        "kind": kind,
+        "source": source,
+        "target": target,
+        "save_dc": save_dc,
+        "zero_cost": True,
+        "options": ["strength", "dexterity", "fail"],
+    }
+    valid_actions = ["strength", "dexterity", "fail"]
+    stored = action.has_async_reaction_for_source(target, "grapple_shove_save") if action else False
+    if stored is not False:
+        choice = stored
+    else:
+        choice = controller.select_reaction(target, battle, battle.map_for(target), valid_actions, event)
+        if hasattr(choice, "send"):
+            from natural20.exceptions import AsyncReactionHandler
+            raise AsyncReactionHandler(target, choice, action, "grapple_shove_save")
+    if choice in ("strength", "dexterity", "fail"):
+        return choice
+    return default_choice
+
 
 def _distance_ft(battle_map, source, target):
     if battle_map is None or source is None or target is None:
@@ -67,15 +206,17 @@ class ShoveAction(Action):
         self.target = None
         # Default matches the action button: shove = knock prone, push = 5 ft away.
         self.knock_prone = action_type != "push"
+        self.as_reaction = False
 
     @staticmethod
     def can(entity, battle, options=None):
-        return battle is None or entity.total_actions(battle) > 0
+        as_reaction = bool((options or {}).get("as_reaction") or (options or {}).get("opportunity_attack"))
+        return _can_spend_unarmed_slot(entity, battle, as_reaction=as_reaction)
 
     def label(self):
         return self.t(f"action.{self.action_type}")
 
-    def validate(self, battle_map, target=None):
+    def validate(self, battle_map, target=None, battle=None):
         clear_validation(self)
         if target is None:
             target = self.target
@@ -104,6 +245,7 @@ class ShoveAction(Action):
         action = type(self)(self.session, self.source, self.action_type)
         action.target = self.target
         action.knock_prone = self.knock_prone
+        action.as_reaction = self.as_reaction
         return action
 
     def to_h(self):
@@ -159,12 +301,22 @@ class ShoveAction(Action):
         shove_success = False
         resolution = _grapple_shove_resolution(session)
 
-        if target.incapacitated():
+        if auto_fails_str_dex_save(target, session):
             shove_success = True
+            if resolution == "target_saving_throw":
+                save_dc = _unarmed_save_dc(self.source)
         elif resolution == "target_saving_throw":
             save_dc = _unarmed_save_dc(self.source)
-            target_roll = _target_save(target, battle)
-            shove_success = target_roll.result() < save_dc
+            choice = choose_defender_save(
+                target, self.source, battle, save_dc,
+                kind="shove_prone" if self.knock_prone else "shove_push",
+                action=self,
+            )
+            if choice == "fail":
+                shove_success = True
+            else:
+                target_roll = target.save_throw(choice, battle)
+                shove_success = target_roll.result() < save_dc
         else:
             source_roll = self.source.athletics_check(battle)
             target_roll = _target_contest_check(target, battle)
@@ -201,6 +353,7 @@ class ShoveAction(Action):
                 "source_roll": source_roll,
                 "target_roll": target_roll,
                 "save_dc": save_dc,
+                "as_reaction": bool(self.as_reaction),
             }] + additional_effects
         else:
             self.result = [{
@@ -213,6 +366,7 @@ class ShoveAction(Action):
                 "source_roll": source_roll,
                 "target_roll": target_roll,
                 "save_dc": save_dc,
+                "as_reaction": bool(self.as_reaction),
             }]
         return self
 
@@ -270,7 +424,7 @@ class ShoveAction(Action):
                 }
             )
         if battle:
-            battle.consume(item["source"], "action")
+            _consume_unarmed_attack_slot(battle, item["source"], as_reaction=bool(item.get("as_reaction")))
 
 
 class PushAction(ShoveAction):
