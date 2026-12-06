@@ -25,7 +25,7 @@ VARIANT = 'mistralai/Mistral-7B-Instruct-v0.3'
 # prompt = LLama3Interface("http://127.0.0.1:8000/generate", debug=True)
 
 if not USE_OPENAI:
-    URL = os.getenv("OPENAI_BASE_URL", "http://127.0.0.1:8000/v1")
+    URL = os.getenv("OPENAI_BASE_URL")
 
     if not URL:
         raise ValueError("Please set the OPENAI_BASE_URL environment variable")

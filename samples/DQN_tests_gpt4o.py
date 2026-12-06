@@ -100,7 +100,7 @@ def train_dqn(model, target_model, buffer, optimizer):
 
 def main():
     prompt2 = GPT4Interfacer()
-    #prompt2 = LLama3Interface("http://127.0.0.1:8001/generate")
+    #prompt2 = LLama3Interface(os.getenv("MISTRAL_GENERATE_URL", "http://127.0.0.1:8001/generate"))
 
     env = make("dndenv-v0", root_path="templates", render_mode="ansi")
 
