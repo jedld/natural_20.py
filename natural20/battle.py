@@ -2369,6 +2369,8 @@ class Battle():
         entity_group = self.entities[entity]['group']
  
         attack_range = compute_max_weapon_range(self.session, action, range)
+        if attack_range is None and getattr(action, "action_type", None) in ("grapple", "shove", "push"):
+            attack_range = 5
 
         if attack_range is None:
             raise Exception('attack range cannot be None')
