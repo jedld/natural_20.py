@@ -16,9 +16,13 @@ from natural20.actions.attack_action import AttackAction
 class FlurryOfBlowsAction(Action):
     def __init__(self, session, source, action_type, opts=None):
         super().__init__(session, source, action_type, opts)
+        self.using = 'unarmed_attack'
         self.target = None
         self.second_target = None
         self.knock_unconscious = False
+
+    def attack_range(self):
+        return 5
 
     def can_knock_unconscious(self):
         return True
