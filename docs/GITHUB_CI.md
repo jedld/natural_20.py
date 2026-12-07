@@ -22,6 +22,33 @@ A single account-wide key is deliberately not used (read-only blast radius per r
 `user_levels` additionally runs `git lfs install && git -C user_levels lfs pull`
 (campaign audio).
 
+## Fork PRs and secrets (`pull_request_target`)
+
+GitHub only passes repository **secrets** to a workflow run when the run has
+the base repo's context. With the plain `pull_request` trigger, runs from
+**forked** repositories receive only `GITHUB_TOKEN`, so the composite
+submodule-checkout action wrote an **empty** SSH key
+(`printf '%s\n' "" > ~/.ssh/id_n20_webapp`) and every job failed with
+`Load key ...: error in libcrypto` at the first `git submodule` command
+(see PR #25's CI run).
+
+Both workflows therefore use the **`pull_request_target`** trigger:
+
+- the run executes in the base repo's context and gets the deploy-key
+  secrets even for fork PRs;
+- `actions/checkout@v4` must pin `ref: ${{ github.event.pull_request.head.sha || github.ref }}`
+  — under `pull_request_target` the default checkout is the **base** branch,
+  and without the `ref` the tests would run the wrong code;
+- push-event runs are unchanged (`github.event.pull_request` is absent, so
+  `github.ref` is the pushed branch).
+
+Trade-off (standard for private-repo submodules): PR code runs with access
+to the secrets and can write workflow status. This repo is private and PRs
+come from trusted collaborators (or the maintainer via a base-repo branch),
+so unvetted-fork exposure is not a concern; the deploy keys are read-only.
+`pull-requests: write` is deliberately not requested — CI only needs the
+checkout and the secrets.
+
 ## Standalone `n20-webapp` repo CI
 
 The `n20-webapp` repo runs its own `python-tests.yml` / `js-tests.yml`

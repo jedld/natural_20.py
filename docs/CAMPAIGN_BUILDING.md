@@ -1592,6 +1592,14 @@ polymorph:          # templates/items/spells.yml (override per campaign)
   reverts, excess damage carries over to its normal HP, and the spell ends. A big hit on a
   tiny beast form is not treated as massive damage against the real creature. Wild Shape
   forms use the same 0 HP carry-over path (`Entity.take_damage` → `end_assumed_form`).
+- **Mid-turn Speed changes** (SRD "Using Different Speeds"): transforming or reverting
+  mid-turn adjusts the creature's remaining battle movement by the Speed delta
+  (`wild_shape._adjust_battle_movement`, clamped at 0), the same bookkeeping Wild Shape
+  uses. The NPC revert path also clears the battle multiattack state so a reverted
+  creature's action code never reads the beast form's combos. Callers that don't carry
+  the battle (concentration-end dismissal, dispel) still get the adjustment: `revert()`
+  falls back to the live-battle registry (`combat_comms.battle_for`). Tests:
+  `tests/test_polymorph.py::TestPolymorphMidTurnMovement`.
 
 #### Spell areas, material costs and casting requirements
 
