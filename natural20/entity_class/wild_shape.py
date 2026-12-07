@@ -205,6 +205,18 @@ def _apply_beast_overlay(druid, props, set_full_hp=True, beast_id=None, replace_
     druid.properties['multiattack'] = copy.deepcopy(props['multiattack'])
 
 
+def _adjust_battle_movement(druid, battle, old_speed):
+  """Update remaining turn movement when Speed changes mid-turn (SRD 5.2.1 p. 25)."""
+  if battle is None:
+    return
+  state = battle.entity_state_for(druid) if hasattr(battle, 'entity_state_for') else None
+  if not state or state.get('movement') is None:
+    return
+  new_speed = druid.speed()
+  if new_speed != old_speed:
+    state['movement'] = max(0, state['movement'] + (new_speed - old_speed))
+
+
 def transform(druid, beast_id, battle=None):
   """Snapshot druid state and overlay the beast statblock onto it."""
   props = _load_beast_yaml(druid.session, beast_id)
@@ -215,8 +227,10 @@ def transform(druid, beast_id, battle=None):
                      f'{getattr(druid, "druid_level", None)}')
   if getattr(druid, '_wild_shape_state', None):
     revert(druid, battle=battle)
+  old_speed = druid.speed()
   assume_form(druid, beast_id, props,
               duration_rounds=_wild_shape_duration_rounds(getattr(druid, 'druid_level', 2) or 2))
+  _adjust_battle_movement(druid, battle, old_speed)
   if battle and druid in battle.entities and druid.has_multiattack():
     druid.initialize_multiattack(battle)
 
@@ -333,6 +347,7 @@ def revert(druid, overflow_damage=0, battle=None):
   state = getattr(druid, '_wild_shape_state', None)
   if not state:
     return
+  old_speed = druid.speed()
   snap = state['snapshot']
 
   druid.ability_scores = snap['ability_scores']
@@ -390,6 +405,7 @@ def revert(druid, overflow_damage=0, battle=None):
 
   druid.npc_actions = []
   druid._wild_shape_state = None
+  _adjust_battle_movement(druid, battle, old_speed)
   if battle and druid in battle.entities:
     druid.clear_multiattack(battle)
 
