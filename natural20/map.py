@@ -3005,6 +3005,24 @@ class Map(SerializableObject):
     def from_dict(data):
         session = data['session']
         battle_map = Map(session, None, properties=data['properties'], skip_setup=True)
+
+        def _pin(entity):
+            # Register (undo-instrumented) and hold a strong registry reference so
+            # reloaded map objects survive GC exactly like freshly placed ones
+            # (Map.place_object pins). Registry.register alone keeps only weak
+            # refs, and a full gc.collect() can then reclaim the objects while the
+            # ObjectsGrid still references their uids — leaving tiles silently
+            # unresolvable (e.g. kind_of_door diverging between the original and
+            # the reloaded map). See tests/test_serialization.py.
+            try:
+                session.register_entity(entity)
+            except Exception:
+                pass
+            try:
+                session.entity_registry.pin(entity)
+            except Exception:
+                pass
+
         # Pre-register entity instances from original mapping before wrapping
         resolved_entities = {}
         try:
@@ -3015,7 +3033,7 @@ class Map(SerializableObject):
                     if live is None:
                         continue
                     resolved_entities[live] = pos
-                    session.register_entity(live)
+                    _pin(live)
                     continue
                 if live is None:
                     live = ent
@@ -3023,7 +3041,7 @@ class Map(SerializableObject):
                     live = session.entity_registry.get(live.get('_entity_uid'))
                 if live is None:
                     continue
-                session.register_entity(live)
+                _pin(live)
                 resolved_entities[live] = pos
         except Exception:
             resolved_entities = data.get('entities') or {}
@@ -3032,7 +3050,7 @@ class Map(SerializableObject):
             try:
                 for ent in list(resolved_entities.keys()):
                     if not isinstance(ent, str) and not isinstance(ent, dict):
-                        session.register_entity(ent)
+                        _pin(ent)
             except Exception:
                 pass
         # Entities/interactables as UID-backed maps (accepting object-keyed dicts)
@@ -3078,7 +3096,7 @@ class Map(SerializableObject):
         for obj in interactable_objects:
             obj.map = battle_map
             try:
-                session.register_entity(obj)
+                _pin(obj)
             except Exception:
                 pass
         battle_map.interactable_objects = EntitiesUIDMap(session, interactable_objects)
@@ -3094,12 +3112,12 @@ class Map(SerializableObject):
 
         try:
             for entity in list(data['entities'].keys()):
-                session.register_entity(entity)
+                _pin(entity)
         except Exception:
             pass
         try:
             for obj in list(interactable_objects):
-                session.register_entity(obj)
+                _pin(obj)
         except Exception:
             pass
 
@@ -3108,7 +3126,7 @@ class Map(SerializableObject):
             for x in range(battle_map.size[0]):
                 for y in range(battle_map.size[1]):
                     for obj in battle_map.objects[x][y]:
-                        session.register_entity(obj)
+                        _pin(obj)
         except Exception:
             pass
 
