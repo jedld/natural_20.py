@@ -90,7 +90,12 @@ def simplify_path(path):
 
 
 def requires_squeeze(entity: Entity, pos_x, pos_y, map, battle=None):
-    return not map.passable(entity, pos_x, pos_y, battle, False) and map.passable(entity, pos_x, pos_y, battle, True)
+    if entity is None or entity.token_size() <= 1:
+        return False
+    return (
+        not map.passable(entity, pos_x, pos_y, battle=None, allow_squeeze=False)
+        and map.passable(entity, pos_x, pos_y, battle, allow_squeeze=True)
+    )
 
 
 def pass_through_creature_run(entity, map, battle, cur_x, cur_y, dx, dy, max_steps):

@@ -2423,7 +2423,19 @@ class Map(SerializableObject):
 
         if entity is None:
             return False
-        effective_token_size = entity.token_size() - 1 if allow_squeeze and entity.token_size() > 1 else entity.token_size()
+        if allow_squeeze and entity.token_size() > 1:
+            # Squeezing only applies when terrain, objects, or map bounds block
+            # the creature's normal footprint — never because another creature
+            # occupies a square in open space (SRD 5.2.1 "Difficult Terrain" /
+            # SRD 5.1 "Squeezing into a Smaller Space").
+            terrain_fits_full = self.passable(
+                entity, pos_x, pos_y, battle=None, allow_squeeze=False,
+                origin=origin, ignore_opposing=True, incorporeal=incorporeal,
+                skip_elevation=skip_elevation,
+            )
+            effective_token_size = entity.token_size() if terrain_fits_full else entity.token_size() - 1
+        else:
+            effective_token_size = entity.token_size()
         for ofs_x in range(effective_token_size):
             for ofs_y in range(effective_token_size):
                 relative_x = pos_x + ofs_x
@@ -2507,10 +2519,14 @@ class Map(SerializableObject):
         test must not fail because an ally, a downed ally or a body stands
         in the square (issue #6 items 47/50).
         """
-        if not self.passable(entity, pos_x, pos_y, battle, squeeze):
+        actually_squeezed = bool(
+            squeeze and entity is not None and entity.token_size() > 1
+            and not self.passable(entity, pos_x, pos_y, battle=None, allow_squeeze=False)
+        )
+        if not self.passable(entity, pos_x, pos_y, battle, actually_squeezed):
             return False
 
-        for pos in self.entity_squares_at_pos(entity, pos_x, pos_y, squeeze):
+        for pos in self.entity_squares_at_pos(entity, pos_x, pos_y, actually_squeezed):
             p_x, p_y = pos
             if self.tokens[p_x][p_y] and self.tokens[p_x][p_y]['entity'] == entity:
                 continue
