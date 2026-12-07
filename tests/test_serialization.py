@@ -48,6 +48,51 @@ class TestSerialization(unittest.TestCase):
         self.assertEqual(json_render, json_render_2)
         os.remove(random_filename)
 
+    def test_reloaded_map_objects_survive_full_gc(self):
+        # Regression: reloaded map objects were kept alive only by weak registry
+        # refs plus skill-closure self-cycles, so a full gc.collect() could reclaim
+        # them and leave ObjectsGrid uids unresolvable (e.g. door flags diverging
+        # between the original and the reloaded map). Map.from_dict and
+        # Session.rebuild_entity_registry now pin them with strong refs.
+        import gc
+        session = self.make_session()
+        battle_map = Map(session, 'entryway')
+        battle = Battle(session, battle_map)
+        character = battle_map.entity_by_uid('gomerin')
+        battle.add(character, 'a', token='G')
+        character.reset_turn(battle)
+
+        serializer = Serialization()
+        yaml_str = serializer.serialize(session, battle, [battle_map])
+        new_session, new_battle, new_maps = serializer.deserialize(yaml_str)
+        new_map = new_maps[0]
+
+        # Snapshot every grid object's uid, then force a full collection.
+        entries = []
+        for x in range(new_map.size[0]):
+            for y in range(new_map.size[1]):
+                for obj in new_map.objects[x][y]:
+                    uid = getattr(obj, 'entity_uid', None)
+                    if uid is None:
+                        uid = new_session.uid_for(obj)
+                    entries.append((x, y, str(uid)))
+        self.assertTrue(entries, 'expected reloaded map to hold grid objects')
+        gc.collect()
+
+        # Every reloaded grid object must still resolve through the registry.
+        for x, y, uid in entries:
+            self.assertIsNotNone(
+                new_session.entity_registry.get(uid),
+                f'object at ({x},{y}) uid {uid} died after gc.collect()')
+
+        # Door flags must match between the original and the reloaded map.
+        for x in range(new_map.size[0]):
+            for y in range(new_map.size[1]):
+                self.assertEqual(
+                    bool(new_map.kind_of_door(x, y)),
+                    bool(battle_map.kind_of_door(x, y)),
+                    f'door flag diverged at ({x},{y})')
+
     def test_mid_battle_save_with_combat_log_round_trips(self):
         from natural20.actions.move_action import MoveAction
         from natural20.generic_controller import GenericController

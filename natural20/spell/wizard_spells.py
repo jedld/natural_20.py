@@ -345,6 +345,68 @@ class SunbeamSpell(AreaSaveSpell):
     SAVE = 'constitution'
 
 
+def _apply_ray_damage_now(item, battle):
+    """Apply one ray/beam's damage immediately at resolve time (issue #28),
+    so the next attack of the same spell sees the updated state: HP and
+    consciousness (the Shield offer window, advantage on unconscious
+    targets) and the combat-log order (each ray's damage line lands before
+    the next ray's reaction events).
+
+    Mirrors the ``spell_damage`` branch of ``SpellAction.apply``. Items
+    damaged here carry ``_damage_applied`` so the commit-time pass does not
+    apply them twice; a retargeted ray clears the flag so its fresh roll
+    lands on the new target at commit."""
+    if battle is None or item.get('_damage_applied'):
+        return
+    target = item.get('target')
+    if target is not None and target.passive():
+        target.is_passive = False
+    try:
+        from natural20.sidekick import extra_spell_damage_bonus
+        bonus = extra_spell_damage_bonus(item.get('source'), item.get('spell'))
+        if bonus:
+            dmg = item.get('damage')
+            if dmg is not None and hasattr(dmg, '__add__'):
+                item['damage'] = dmg + DieRoll.roll(
+                    f"{bonus}",
+                    description='dice_roll.potent_cantrips',
+                    entity=item.get('source'),
+                    battle=battle,
+                )
+                if item.get('damage_roll') is not None:
+                    item['damage_roll'] = item['damage']
+    except Exception:
+        pass
+    from natural20.utils.attack_util import damage_event
+    damage_event(item, battle)
+    item['_damage_applied'] = True
+
+
+def _ray_retarget_candidate(caster, old_target, battle, battle_map, rng):
+    """Nearest living enemy the caster can see within ``rng`` feet with no
+    total cover between (issue #54 re-aim target), or None."""
+    candidates = []
+    for other in list(battle.entities.keys()):
+        if other is caster or other is old_target:
+            continue
+        if other.dead() or (hasattr(other, 'passive') and other.passive()):
+            continue
+        if not battle.opposing(caster, other):
+            continue
+        if battle_map.distance(caster, other) * battle_map.feet_per_grid > rng:
+            continue
+        if battle_map.has_total_cover_between(caster, other):
+            continue
+        if not battle.can_see(caster, other):
+            continue
+        candidates.append(other)
+    if not candidates:
+        return None
+    candidates.sort(key=lambda e: (battle_map.distance(caster, e),
+                                   getattr(e, 'entity_uid', '')))
+    return candidates[0]
+
+
 class ScorchingRaySpell(AttackSpell):
     def build_map(self, orig_action):
         cast_level = orig_action.at_level or self.properties.get('level', 2)
@@ -364,25 +426,59 @@ class ScorchingRaySpell(AttackSpell):
     def resolve(self, entity, battle, spell_action, battle_map):
         targets = list(spell_action.target) if isinstance(spell_action.target, (list, tuple)) else [spell_action.target]
         events = []
+        from natural20.utils.class_mechanics import apply_spell_roll_bonuses
         for index, target in enumerate(targets):
+            # Issue #54: an earlier ray of this cast may have killed the
+            # assigned target; re-aim this ray at the nearest living enemy
+            # before rolling it, so it is not wasted on a corpse.
+            from_name = None
+            if battle is not None and battle_map is not None \
+                    and hasattr(target, 'dead') and target.dead():
+                replacement = _ray_retarget_candidate(
+                    entity, target, battle, battle_map,
+                    self.properties.get('range', 120))
+                if replacement is not None:
+                    from_name = getattr(target, 'name', None)
+                    target = replacement
             hit, attack_roll, advantage_mod, cover_ac, adv_info, hook_events = evaluate_spell_attack(
                 self.session, entity, target, self.properties, battle=battle,
                 opts={'action': spell_action, 'attack_index': index})
             events.extend(hook_events)
+            if from_name is not None:
+                retarget_event = {
+                    'type': 'spell_ray_retarget',
+                    'event': 'spell_ray_retarget',
+                    'source': entity,
+                    'target': target,
+                    'attack_name': 'scorching_ray',
+                    'from_target_name': from_name,
+                    'roll': attack_roll,
+                }
+                self.session.event_manager.received_event(retarget_event)
+                events.append(retarget_event)
             if hit:
                 damage_roll = DieRoll.roll('2d6', crit=spell_attack_is_critical(attack_roll, entity, target, battle), battle=battle, entity=entity,
                                            description='dice_roll.spells.scorching_ray')
-                events.append({'source': entity, 'target': target, 'attack_name': 'scorching_ray',
-                               'damage_type': self.properties.get('damage_type'), 'attack_roll': attack_roll,
-                               'damage_roll': damage_roll, 'advantage_mod': advantage_mod, 'adv_info': adv_info,
-                               'damage': damage_roll, 'cover_ac': cover_ac, 'type': 'spell_damage',
-                               'ray_index': index,
-                               'spell': self.properties})
+                item = {'source': entity, 'target': target, 'attack_name': 'scorching_ray',
+                        'damage_type': self.properties.get('damage_type'), 'attack_roll': attack_roll,
+                        'damage_roll': damage_roll, 'advantage_mod': advantage_mod, 'adv_info': adv_info,
+                        'damage': damage_roll, 'cover_ac': cover_ac, 'type': 'spell_damage',
+                        'ray_index': index,
+                        '_ray_retargeted': True,
+                        'spell': self.properties}
+                # Each ray is a separate damage roll, so each can carry a
+                # per-ray spell roll bonus (Alchemical Savant).
+                apply_spell_roll_bonuses(entity, self.properties, [item], battle)
+                # Issue #28 (SRD 5.2.1 p.161 "Make a ranged spell attack for
+                # each ray"): land this ray before rolling the next one.
+                _apply_ray_damage_now(item, battle)
+                events.append(item)
             else:
                 events.append({'source': entity, 'target': target, 'attack_name': 'scorching_ray',
                                'damage_type': self.properties.get('damage_type'), 'attack_roll': attack_roll,
                                'advantage_mod': advantage_mod, 'adv_info': adv_info, 'cover_ac': cover_ac,
                                'ray_index': index,
+                               '_ray_retargeted': True,
                                'type': 'spell_miss', 'spell': self.properties})
         return events
 
@@ -418,26 +514,9 @@ class ScorchingRaySpell(AttackSpell):
             return None
         props = item.get('spell') or {}
         rng = props.get('range', 120)
-        candidates = []
-        for other in list(battle.entities.keys()):
-            if other is caster or other is old_target:
-                continue
-            if other.dead() or (hasattr(other, 'passive') and other.passive()):
-                continue
-            if not battle.opposing(caster, other):
-                continue
-            if battle_map.distance(caster, other) * battle_map.feet_per_grid > rng:
-                continue
-            if battle_map.has_total_cover_between(caster, other):
-                continue
-            if not battle.can_see(caster, other):
-                continue
-            candidates.append(other)
-        if not candidates:
+        new_target = _ray_retarget_candidate(caster, old_target, battle, battle_map, rng)
+        if new_target is None:
             return None
-        candidates.sort(key=lambda e: (battle_map.distance(caster, e),
-                                       getattr(e, 'entity_uid', '')))
-        new_target = candidates[0]
         # Fresh attack roll for the new target: a distinct attack_index
         # (ray + 1000) so the original cast's roll cache is never reused.
         hit, attack_roll, advantage_mod, cover_ac, adv_info, hook_events = evaluate_spell_attack(
@@ -457,6 +536,10 @@ class ScorchingRaySpell(AttackSpell):
         item['advantage_mod'] = advantage_mod
         item['adv_info'] = adv_info
         item['cover_ac'] = cover_ac
+        # The resolve-time pass already damaged the (now dead) original
+        # target; clear the flag so the commit-time pass runs the sidekick
+        # bonus and damage_event again on the fresh roll / new target.
+        item.pop('_damage_applied', None)
         if hit:
             damage_roll = DieRoll.roll(
                 '2d6', crit=spell_attack_is_critical(attack_roll, caster, new_target, battle),
@@ -465,6 +548,10 @@ class ScorchingRaySpell(AttackSpell):
             item['type'] = 'spell_damage'
             item['damage'] = damage_roll
             item['damage_roll'] = damage_roll
+            # The fresh damage roll should carry the per-ray roll bonus too.
+            item.pop('roll_bonuses', None)
+            from natural20.utils.class_mechanics import apply_spell_roll_bonuses
+            apply_spell_roll_bonuses(caster, props, [item], battle)
         else:
             item['type'] = 'spell_miss'
             item.pop('damage', None)
