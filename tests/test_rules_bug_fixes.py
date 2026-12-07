@@ -2057,6 +2057,123 @@ class ScorchingRayRetargetTest(unittest.TestCase):
         self.assertEqual('first', retargets[0].get('from_target_name'))
 
 
+class ScorchingRaySequentialTest(unittest.TestCase):
+    """Issue #28: rays resolve one at a time — ray i's damage lands before
+    ray i+1 is rolled (SRD 5.2.1 p.161 "Make a ranged spell attack for each
+    ray"). The Shield offer on a later ray therefore sees the target's
+    post-damage HP / consciousness, and the combat log keeps ray order."""
+
+    class AlwaysTake:
+        def __init__(self):
+            self.user = None
+
+        def select_reaction(self, entity, battle, map, valid_actions, event):
+            return valid_actions[0]
+
+        def select_action(self, battle, entity, valid_actions):
+            return valid_actions[0]
+
+        def move_for(self, entity, battle):
+            return None
+
+    def setUp(self):
+        random.seed(11)
+        self.events = []
+        self.session = _session(self.events)
+        self.map = Map(self.session, 'battle_sim')
+        self.battle = Battle(self.session, self.map)
+        self.wizard = PlayerCharacter.load(self.session, 'high_elf_mage.yml')
+        self.foe = PlayerCharacter.load(self.session, 'high_elf_mage.yml',
+                                        {'name': 'Ray Foe'})
+        self.map.add(self.wizard, 1, 5)
+        self.map.add(self.foe, 5, 5)
+        self.battle.add(self.wizard, 'a', add_to_initiative=True)
+        self.battle.add(self.foe, 'b', add_to_initiative=True)
+        self.battle.start(combat_order=[self.wizard, self.foe])
+        self.wizard.reset_turn(self.battle)
+        self.battle.set_controller_for(self.foe, self.AlwaysTake())
+        self.ac = self.foe.armor_class()
+        from natural20.spell.wizard_spells import ScorchingRaySpell
+        self.spell = ScorchingRaySpell(self.session, self.wizard,
+                                       'ScorchingRaySpell',
+                                       self.session.load_spell('scorching_ray'))
+
+    def _rolls(self):
+        # Rays 1-2 land well above the Shield window; ray 3 lands inside
+        # [AC, AC+5) so Shield would be offered if the foe is conscious.
+        return [DieRoll.roll(str(self.ac + 11)), DieRoll.roll(str(self.ac + 11)),
+                DieRoll.roll(str(self.ac + 2))]
+
+    def _cast(self):
+        from unittest import mock
+        from natural20.action import Action
+        seq = iter(self._rolls())
+        action = SimpleNamespace(target=[self.foe, self.foe, self.foe],
+                                 at_level=2, level=2)
+        with mock.patch.object(type(self.wizard), 'ranged_spell_attack',
+                               lambda self_, battle=None, props=None,
+                               advantage=False, disadvantage=False: next(seq)):
+            results = self.spell.resolve(self.wizard, self.battle, action, self.map)
+        wrapper = Action(self.session, self.wizard, 'spell')
+        wrapper.result = list(results)
+        self.battle.commit(wrapper)
+        return results
+
+    def test_damage_lands_between_rays_at_resolve_time(self):
+        self.foe.attributes['hp'] = 30
+        from unittest import mock
+        from natural20.action import Action
+        # All three rolls land above the Shield window [AC, AC+5), so every
+        # ray hits and no Shield is offered.
+        seq = iter([DieRoll.roll(str(self.ac + 11)) for _ in range(3)])
+        action = SimpleNamespace(target=[self.foe, self.foe, self.foe],
+                                 at_level=2, level=2)
+        with mock.patch.object(type(self.wizard), 'ranged_spell_attack',
+                               lambda self_, battle=None, props=None,
+                               advantage=False, disadvantage=False: next(seq)):
+            results = self.spell.resolve(self.wizard, self.battle, action, self.map)
+        ray_items = [e for e in results if e.get('ray_index') is not None
+                     and e.get('type') == 'spell_damage']
+        self.assertEqual(3, len(ray_items))
+        dealt = sum(e['damage'].result() for e in ray_items)
+        # The damage was applied during resolve, before commit ...
+        self.assertEqual(30 - dealt, self.foe.hp())
+        wrapper = Action(self.session, self.wizard, 'spell')
+        wrapper.result = list(results)
+        self.battle.commit(wrapper)
+        # ... and the commit did not apply it a second time.
+        self.assertEqual(30 - dealt, self.foe.hp())
+
+    def test_shield_offered_to_conscious_foe_on_later_ray(self):
+        self.foe.attributes['hp'] = 30
+        slots_before = self.foe.spell_slots_count(1, 'wizard')
+        results = self._cast()
+        shield_events = [e for e in results if e.get('type') == 'shield']
+        self.assertEqual(1, len(shield_events),
+                         'Shield should be offered on the third ray')
+        self.assertEqual(slots_before - 1, self.foe.spell_slots_count(1, 'wizard'))
+        # Shield's +5 turns the triggering ray (rolled AC+2) into a miss.
+        ray3 = [e for e in results if e.get('ray_index') == 2][0]
+        self.assertEqual('spell_miss', ray3['type'])
+        # The first two rays' damage lines were logged at resolve time,
+        # before the Shield reaction was processed at commit.
+        attacked = [i for i, e in enumerate(self.events)
+                    if e.get('event') == 'attacked']
+        self.assertGreaterEqual(len(attacked), 2)
+
+    def test_no_shield_offer_after_early_rays_knock_out(self):
+        # 2 HP: the first ray (2d6, minimum 2) drops the foe to 0 ->
+        # unconscious, so the third ray gets no Shield offer (Shield needs a
+        # conscious creature) and simply hits.
+        self.foe.attributes['hp'] = 2
+        results = self._cast()
+        shield_events = [e for e in results if e.get('type') == 'shield']
+        self.assertEqual([], shield_events)
+        ray3 = [e for e in results if e.get('ray_index') == 2][0]
+        self.assertEqual('spell_damage', ray3['type'])
+        self.assertFalse(self.foe.conscious())
+
+
 class HiddenMovesIntoViewTest(unittest.TestCase):
     """Issue 56: hiding ends when the hider walks into an enemy's clear
     line of sight."""
