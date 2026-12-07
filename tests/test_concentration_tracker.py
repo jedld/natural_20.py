@@ -73,6 +73,26 @@ class TestConcentrationTracker(unittest.TestCase):
         self.battle.commit(action)
         self.assertIsNotNone(self.cleric.current_concentration())
 
+    def test_incapacitated_breaks_active_concentration(self):
+        # SRD 5.2.1 "Incapacitated" / "Concentration": becoming Incapacitated
+        # while above 0 HP immediately ends Concentration and dismisses its effects.
+        from natural20.effects.timed_condition_effect import TimedConditionEffect
+
+        target = PlayerCharacter.load(self.session, 'high_elf_mage.yml')
+        self.battle.add(target, 'a', position=[1, 5])
+        self.cleric.reset_turn(self.battle)
+        action = SpellAction.build(self.session, self.cleric)['next'](
+            ['bless', 0]
+        )['next']([target])
+        action.resolve(self.session, self.battle_map, {'battle': self.battle})
+        self.battle.commit(action)
+        self.assertIsNotNone(self.cleric.current_concentration())
+        self.assertTrue(target.has_effect('bless'))
+
+        TimedConditionEffect.apply_to(self.cleric, 'incapacitated', battle=self.battle)
+        self.assertIsNone(self.cleric.current_concentration())
+        self.assertFalse(target.has_effect('bless'))
+
 
 if __name__ == '__main__':
     unittest.main()
