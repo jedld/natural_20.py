@@ -492,6 +492,13 @@ Attackers who are blinded, can't see the caster, or perceive the caster with `bl
 
 Spells that make several attack rolls in one cast (Scorching Ray, Eldritch Blast) pass `opts['attack_index']` to `evaluate_spell_attack`. Each ray then gets its own roll, cached per index for re-resolves. One-shot advantage such as Guiding Bolt's is used up by the first ray only.
 
+**Sequential ray resolution** (issue #28, SRD 5.2.1 p.161 "Make a ranged spell attack for each ray"): *Scorching Ray* resolves its rays one at a time inside `ScorchingRaySpell.resolve` — ray *i*'s damage is applied (`_apply_ray_damage_now`, mirroring the `spell_damage` branch of `SpellAction.apply`) before ray *i+1* is rolled. Consequences:
+
+- A later ray's *Shield* offer sees the target's post-damage state: a foe knocked to 0 HP by rays 1-2 is unconscious, so it gets no Shield offer on ray 3 (Shield requires a conscious creature), and attacks against the now-unconscious foe reflect that.
+- The combat log keeps ray order: ray 1's damage line is logged before ray 3's Shield reaction is processed.
+- Each ray is tagged `ray_index` and `_ray_retargeted` at resolve. A ray whose assigned target is already dead (killed by an earlier ray of the same cast) re-aims at the nearest living enemy the caster can see within range (`_ray_retarget_candidate`) and makes a fresh attack roll, logged as a `spell_ray_retarget` event. Rays damaged at resolve time carry `_damage_applied` so the commit-time pass does not apply them twice; a retargeted ray clears that flag so its fresh roll lands on the new target at commit.
+- Per-ray spell roll bonuses (Alchemical Savant) are applied inside the resolve loop (`apply_spell_roll_bonuses` per ray), so each ray can carry the bonus; the whole-result pass in `SpellAction.resolve` skips items already tagged `roll_bonuses` (idempotency guard).
+
 ### Targeting wards, action restrictions and spell follow-ups
 
 These generic hooks work the same in both editions. Any spell, item or monster trait can reuse them.
@@ -717,11 +724,13 @@ games; fixed on `master` with regression tests in
 - **Bless/Bane on death saving throws** (`Entity.death_saving_throw`):
   death saves are saving throws, so the d4 riders join the d20 (the
   `DieRolls` sum keeps `nat_20()`/`nat_1()` reading the d20 face).
-- **Scorching Ray re-aims lost rays** (`ScorchingRaySpell.apply`): each
-  ray is tagged `ray_index` at resolve; when a ray's target is already
-  dead by the time the ray lands, it re-aims at the nearest living enemy
-  the caster can see within range and makes a fresh attack roll (logged
-  as a `spell_ray_retarget` event).
+- **Scorching Ray re-aims lost rays** (`ScorchingRaySpell.resolve` /
+  `.apply`): each ray is tagged `ray_index` at resolve; rays resolve one
+  at a time (damage applied before the next ray is rolled — see
+  "Sequential ray resolution" above), and when a ray's target is already
+  dead by the time the ray is rolled, it re-aims at the nearest living
+  enemy the caster can see within range and makes a fresh attack roll
+  (logged as a `spell_ray_retarget` event).
 - **Free casts don't spend slots** (`Spell.consume` +
   `spell_requirements.spells_this_turn_issue`): every `casted_spells`
   entry now carries `slot_paid`; the 2024 "One Spell with a Spell Slot

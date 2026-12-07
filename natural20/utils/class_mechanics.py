@@ -343,6 +343,10 @@ def apply_spell_roll_bonuses(entity, spell_props, items, battle=None):
         for item in items:
             if not isinstance(item, dict) or item.get('source') is not entity:
                 continue
+            if item.get('roll_bonuses'):
+                # Already bonused by an earlier pass (e.g. the per-ray pass
+                # inside a multi-attack spell's resolve); do not double it.
+                continue
             target_key = id(item.get('target'))
             if target_key in seen_targets:
                 continue
