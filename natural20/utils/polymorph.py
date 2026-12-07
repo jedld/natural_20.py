@@ -90,6 +90,22 @@ def _state(entity):
     return (getattr(entity, 'properties', None) or {}).get(STATE_KEY)
 
 
+def _live_battle(entity, battle=None):
+    """The battle *entity* is fighting in.
+
+    Callers that carry the battle pass it through; the concentration-end
+    (effect ``dismiss``) and dispel paths call :func:`revert` without one,
+    so fall back to the global battle registry (``combat_comms`` keeps a
+    WeakSet of live battles)."""
+    if battle is not None:
+        return battle
+    try:
+        from natural20.utils.combat_comms import battle_for
+        return battle_for(entity)
+    except Exception:
+        return None
+
+
 def creature_level(entity):
     """CR for monsters, character level for PCs (the Polymorph form cap)."""
     props = getattr(entity, 'properties', None) or {}
@@ -132,15 +148,22 @@ def load_beast(session, beast_id):
 def transform(target, beast_id, *, caster=None, effect=None, battle=None):
     """Turn ``target`` into ``beast_id``. Returns the beast props."""
     session = target.session
+    battle = _live_battle(target, battle)
     props = load_beast(session, beast_id)
     meta = {
         'caster_uid': getattr(caster, 'entity_uid', None),
         'effect_id': getattr(effect, 'id', None),
     }
+    old_speed = target.speed()
     if _is_pc(target):
         ws.assume_form(target, beast_id, props, source='polymorph', replace_mental=True, meta=meta)
     else:
         _npc_assume_form(target, beast_id, props, meta)
+    # SRD "Using Different Speeds": remaining turn movement adjusts when the
+    # change happens mid-turn (same bookkeeping as Wild Shape).
+    ws._adjust_battle_movement(target, battle, old_speed)
+    if battle and target in battle.entities and target.has_multiattack():
+        target.initialize_multiattack(battle)
     if STATUS not in target.statuses:
         target.statuses.append(STATUS)
     target.drop_grapple()
@@ -157,11 +180,19 @@ def revert(target, *, battle=None, reason=None, end_spell=True):
     """Restore ``target``'s normal form. No-op when not polymorphed."""
     if not is_polymorphed(target):
         return False
+    battle = _live_battle(target, battle)
     state = copy.deepcopy(_state(target)) or {}
+    old_speed = target.speed()
     if _is_pc(target):
-        ws.revert(target, overflow_damage=0, battle=None)
+        ws.revert(target, overflow_damage=0, battle=battle)
     else:
         _npc_revert(target)
+        # The NPC path does not go through ws.revert (which adjusts the
+        # remaining battle movement and clears the multiattack state
+        # itself), so do it here.
+        ws._adjust_battle_movement(target, battle, old_speed)
+        if battle and target in battle.entities:
+            target.clear_multiattack(battle)
     if STATUS in target.statuses:
         target.statuses.remove(STATUS)
     # A beast form with wings that reverts while hovering has nothing holding
@@ -183,10 +214,11 @@ def revert(target, *, battle=None, reason=None, end_spell=True):
 
 def end_assumed_form(entity, *, battle=None, reason='dropped_to_zero'):
     """End whatever beast form ``entity`` holds (from ``Entity.take_damage``)."""
+    battle = _live_battle(entity, battle)
     if is_polymorphed(entity):
         return revert(entity, battle=battle, reason=reason)
     if ws.is_wild_shaped(entity):
-        ws.revert(entity, overflow_damage=0, battle=None)
+        ws.revert(entity, overflow_damage=0, battle=battle)
         entity.session.event_manager.received_event({
             'source': entity,
             'event': 'wild_shape_revert',

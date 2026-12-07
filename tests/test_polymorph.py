@@ -173,5 +173,71 @@ class TestPolymorphPlayerCharacter(PolymorphTestCase):
         self.assertEqual(ws.form_source(restored), 'polymorph')
 
 
+class TestPolymorphMidTurnMovement(PolymorphTestCase):
+    """SRD "Using Different Speeds": remaining turn movement adjusts when
+    Speed changes mid-turn (mirrors the Wild Shape budget fix)."""
+
+    def test_npc_transform_adjusts_remaining_movement(self):
+        self.enemy.reset_turn(self.battle)
+        state = self.battle.entity_state_for(self.enemy)
+        state['movement'] = 20  # goblin (30 ft) already moved 10 ft
+        self._cast(self.enemy, save_total=1)  # cat, 40 ft speed
+        self.assertEqual(self.enemy.speed(), 40)
+        self.assertEqual(self.enemy.available_movement(self.battle), 30)
+
+    def test_transform_without_explicit_battle_uses_registry(self):
+        self.enemy.reset_turn(self.battle)
+        state = self.battle.entity_state_for(self.enemy)
+        state['movement'] = 20
+        polymorph.transform(self.enemy, 'cat')  # no battle argument
+        self.assertEqual(self.enemy.speed(), 40)
+        self.assertEqual(self.enemy.available_movement(self.battle), 30)
+
+    def test_pc_transform_and_concentration_end_adjust_movement(self):
+        self.ally.reset_turn(self.battle)
+        state = self.battle.entity_state_for(self.ally)
+        state['movement'] = 20  # 30 ft fighter already moved 10 ft
+        self._cast(self.ally)  # wolf, 40 ft speed
+        self.assertEqual(self.ally.speed(), 40)
+        self.assertEqual(self.ally.available_movement(self.battle), 30)
+        state['movement'] = 10  # spent 20 ft in wolf form
+        # dismiss_effect -> PolymorphSpell.dismiss reverts without a battle;
+        # the battle is found through the registry and the budget adjusts.
+        self.caster.dismiss_effect(self.spell)
+        self.assertEqual(self.ally.speed(), 30)
+        self.assertEqual(self.ally.available_movement(self.battle), 0)
+
+    def test_zero_hp_revert_adjusts_movement(self):
+        self.enemy.reset_turn(self.battle)
+        state = self.battle.entity_state_for(self.enemy)
+        state['movement'] = 20
+        self._cast(self.enemy, save_total=1)  # cat: 2 HP, 40 ft speed
+        state['movement'] = 15
+        self.enemy.take_damage(4, battle=self.battle, damage_type='slashing')
+        self.assertFalse(polymorph.is_polymorphed(self.enemy))
+        self.assertEqual(self.enemy.speed(), 30)  # goblin form is back
+        self.assertEqual(self.enemy.available_movement(self.battle), 5)
+
+    def test_multiattack_state_is_reinitialized_for_beast_form(self):
+        # The giant badger sheet has multiattack (bite + claws); transforming
+        # a goblin (no multiattack block) mid-turn must seed the beast form's
+        # combos into the battle entity state, exactly like Wild Shape.
+        self.enemy.reset_turn(self.battle)
+        state = self.battle.entity_state_for(self.enemy)
+        self.assertFalse(self.enemy.has_multiattack())
+        state['movement'] = 20
+        polymorph.transform(self.enemy, 'giant_badger', battle=self.battle)
+        self.assertTrue(self.enemy.has_multiattack())
+        # Both forms walk at 30 ft, so the movement budget is untouched.
+        self.assertEqual(self.enemy.speed(), 30)
+        self.assertEqual(state['movement'], 20)
+        self.assertEqual(state['multiattack'], {1: ['bite', 'claws']})
+        self.assertIn(1, state['multiattack_hits'])
+        # Reverting clears the battle multiattack state (ws.revert parity).
+        polymorph.revert(self.enemy, battle=self.battle)
+        self.assertEqual(state['multiattack'], {})
+        self.assertEqual(state['movement'], 20)
+
+
 if __name__ == '__main__':
     unittest.main()
