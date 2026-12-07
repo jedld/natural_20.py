@@ -236,6 +236,19 @@ class Session:
             battle: Optional Battle to include for entity registration.
         """
     # Do not clear here to preserve entities already registered by deserializers
+        def _pin_reg(entity):
+            # register_entity (undo-instrumented) plus a strong registry ref so
+            # deserialized entities/objects survive a full gc.collect() (the
+            # registry otherwise keeps only weak refs). See Map.from_dict._pin.
+            try:
+                self.register_entity(entity)
+            except Exception:
+                pass
+            try:
+                self.entity_registry.pin(entity)
+            except Exception:
+                pass
+
         # Collect maps to scan
         to_scan = []
         if maps is None:
@@ -248,13 +261,13 @@ class Session:
             # Entities and their positions
             try:
                 for ent in list(m.entities.keys()):
-                    self.register_entity(ent)
+                    _pin_reg(ent)
             except Exception:
                 pass
             # Interactable objects
             try:
                 for obj in list(m.interactable_objects.keys()):
-                    self.register_entity(obj)
+                    _pin_reg(obj)
             except Exception:
                 pass
             # Grid objects
@@ -264,7 +277,7 @@ class Session:
                         # objects grid
                         try:
                             for obj in m.objects[x][y]:
-                                self.register_entity(obj)
+                                _pin_reg(obj)
                         except Exception:
                             pass
                         # tokens grid
@@ -277,7 +290,7 @@ class Session:
                             except Exception:
                                 ent = None
                             if ent is not None:
-                                self.register_entity(ent)
+                                _pin_reg(ent)
                         except Exception:
                             pass
             except Exception:
@@ -286,9 +299,9 @@ class Session:
         if battle is not None:
             try:
                 for ent in list(getattr(battle, 'entities', {}).keys()):
-                    self.register_entity(ent)
+                    _pin_reg(ent)
                 for ent in getattr(battle, 'combat_order', []) :
-                    self.register_entity(ent)
+                    _pin_reg(ent)
             except Exception:
                 pass
 
