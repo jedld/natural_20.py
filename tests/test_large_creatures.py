@@ -202,6 +202,31 @@ class SqueezeTest(unittest.TestCase):
         self.assertEqual([5, 3], self.map.entity_or_object_pos(self.ogre))
         self.assertTrue(self.ogre.squeezed())
 
+    def test_large_does_not_squeeze_around_creatures_on_open_floor(self):
+        # Rows 4-5 (x=1..8) are wide open 2x2 floor: another creature standing
+        # inside a candidate 2x2 footprint must NEVER trigger squeezing.
+        from natural20.utils.movement import requires_squeeze
+
+        fighter = PlayerCharacter.load(self.session, 'high_elf_fighter.yml')
+        self.battle.add(fighter, 'a', position=[3, 5], token='F')
+
+        # (2, 4)'s 2x2 footprint {(2,4),(3,4),(2,5),(3,5)} is clear of walls
+        # and only blocked by the opposing fighter at (3, 5).
+        self.assertFalse(requires_squeeze(self.ogre, 2, 4, self.map, self.battle))
+        self.assertFalse(self.map.passable(self.ogre, 2, 4, self.battle, allow_squeeze=True))
+        self.assertFalse(self.map.placeable(self.ogre, 2, 4, self.battle, squeeze=True))
+
+        # An allied Large creature at (7, 4) also must not let the first Ogre
+        # shrink to 1x1 to end its move at (6, 4) on open floor.
+        ogre2 = self.session.npc('ogre')
+        self.battle.add(ogre2, 'b', position=[7, 4], token='2')
+        self.assertFalse(requires_squeeze(self.ogre, 6, 4, self.map, self.battle))
+        self.assertFalse(self.map.placeable(self.ogre, 6, 4, self.battle, squeeze=True))
+
+        # The genuine 1-wide terrain gap at (5, 3) still allows squeezing.
+        self.assertTrue(requires_squeeze(self.ogre, 5, 3, self.map, self.battle))
+        self.assertTrue(self.map.placeable(self.ogre, 5, 3, self.battle, squeeze=True))
+
     def test_squeeze_attack_modifiers_are_2014_only(self):
         self.assertTrue(get_ruleset('5e-2014').squeeze_attack_modifiers())
         self.assertFalse(get_ruleset('5e-2024').squeeze_attack_modifiers())
