@@ -354,6 +354,20 @@ class TestWildShape(unittest.TestCase):
         self.assertEqual(data['properties'].get('token_image'),
                          original_token_image_property)
 
+    # --- mid-turn movement budget ---
+
+    def test_mid_turn_transform_and_revert_adjust_battle_movement(self):
+        state = self.battle.entity_state_for(self.druid)
+        # Simulate 30 ft humanoid who already moved 10 ft (20 ft left).
+        state['movement'] = 20
+        ws.transform(self.druid, 'wolf', battle=self.battle)
+        # Wolf has 40 ft speed -> +10 ft remaining movement (40 - 10 = 30 ft).
+        self.assertEqual(self.druid.available_movement(self.battle), 30)
+        # Spend 25 ft in Wolf form (5 ft left), then revert to 30 ft humanoid -> clamps to 0 ft.
+        state['movement'] = 5
+        ws.revert(self.druid, battle=self.battle)
+        self.assertEqual(self.druid.available_movement(self.battle), 0)
+
 
 if __name__ == '__main__':
     unittest.main()
