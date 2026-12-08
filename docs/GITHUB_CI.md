@@ -36,7 +36,7 @@ Both workflows therefore use the **`pull_request_target`** trigger:
 
 - the run executes in the base repo's context and gets the deploy-key
   secrets even for fork PRs;
-- `actions/checkout@v4` must pin `ref: ${{ github.event.pull_request.head.sha || github.ref }}`
+- `actions/checkout@v6` must pin `ref: ${{ github.event.pull_request.head.sha || github.ref }}`
   — under `pull_request_target` the default checkout is the **base** branch,
   and without the `ref` the tests would run the wrong code;
 - push-event runs are unchanged (`github.event.pull_request` is absent, so

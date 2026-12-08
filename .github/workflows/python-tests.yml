@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           # pull_request_target checks out the *base* branch by default;
           # pin the PR head commit so the tests run the contributor's code.
@@ -35,7 +35,7 @@ jobs:
           git -C user_levels lfs pull
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.11"
           cache: pip
@@ -65,7 +65,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           # pull_request_target checks out the *base* branch by default;
           # pin the PR head commit so the tests run the contributor's code.
@@ -78,7 +78,7 @@ jobs:
           campaigns-key: ${{ secrets.N20_CAMPAIGNS_SSH_KEY }}
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.11"
           cache: pip
