@@ -37,6 +37,7 @@ def test_tpool_only_when_eventlet_is_the_active_runtime():
     stuck at "Starting..."). The tpool path must only be chosen when
     eventlet actually monkey patched the process.
     """
+    pytest.importorskip("eventlet")
     from eventlet import patcher
 
     assert _use_eventlet_tpool() == bool(patcher.is_monkey_patched("socket"))

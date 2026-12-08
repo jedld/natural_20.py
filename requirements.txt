@@ -19,6 +19,10 @@ ipywidgets
 flask
 flask-session
 flask-socketio
+# Async runtime for the dev/prod Socket.IO servers (gunicorn --worker-class
+# eventlet); natural20.concurrency uses eventlet tpool when it is the active
+# runtime.
+eventlet
 flask-cors
 flask-compress
 pillow
