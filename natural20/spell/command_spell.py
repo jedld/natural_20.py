@@ -83,11 +83,12 @@ class CommandedEffect:
             return
         cmd = effect.command
         if cmd == 'grovel':
-            immune = hasattr(entity, 'immune_to_condition') and entity.immune_to_condition('prone')
-            if not immune and hasattr(entity, 'prone') and not entity.prone():
-                statuses = getattr(entity, 'statuses', None)
-                if isinstance(statuses, list) and 'prone' not in statuses:
-                    statuses.append('prone')
+            # do_prone owns the whole prone transition: the condition
+            # immunity check, mount/rider toppling (prone_mount_or_rider) and
+            # the flying fall (incapacitated_fall). It is a no-op when the
+            # creature is already prone. The battle comes from the
+            # start_of_turn dispatch opts (entity.py passes {'battle': ...}).
+            entity.do_prone((opt or {}).get('battle'))
         elif cmd == 'drop':
             for item in list(entity.equipped_items() or []):
                 if item.get('type') == 'weapon' or item.get('subtype') == 'weapon' or item.get('type') == 'shield':
@@ -202,7 +203,10 @@ class CommandSpell(Spell):
         if command not in COMMANDS:
             command = 'halt'
         ability = HoldPersonSpell._caster_spell_ability(entity, spell_action)
-        dc = entity.spell_save_dc(ability, spell=self.properties) if hasattr(entity, 'spell_save_dc') else 13
+        # spell_save_dc is ability-typed on Entity (and Npc overrides it to
+        # honour an innate fixed DC via innate_save_dc), so the command's own
+        # save ability drives the DC with no extra plumbing.
+        dc = entity.spell_save_dc(ability)
         return [{
             'type': 'command',
             'source': entity,
