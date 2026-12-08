@@ -2037,6 +2037,14 @@ class Battle():
             return
         uid = str(getattr(entity, 'entity_uid', '') or '')
         self.readied_actions.pop(uid, None)
+        # SRD 5.2.1 p. 187: if a readied spell expires/clears without firing, drop its
+        # HeldSpellEffect concentration cleanly so it never lingers on the caster.
+        conc = getattr(entity, 'concentration', None)
+        if conc is not None and getattr(conc, 'is_held_spell', False):
+            try:
+                entity.drop_concentration()
+            except Exception:
+                pass
 
     def ready_action_for(self, entity):
         if entity is None:
@@ -2094,7 +2102,19 @@ class Battle():
                         was_visible = is_visible = False
                     if (not was_visible) and is_visible:
                         synth_visibility_uids.add(uid)
-        for uid, state in list(self.readied_actions.items()):
+        # Order multiple readied reactors strictly by battle.entities registration order.
+        ordered_uids = [
+            str(getattr(e, 'entity_uid', '') or '')
+            for e in self.entities.keys()
+            if str(getattr(e, 'entity_uid', '') or '') in self.readied_actions
+        ]
+        for uid in list(self.readied_actions.keys()):
+            if uid not in ordered_uids:
+                ordered_uids.append(uid)
+
+        from natural20.generic_controller import GenericController
+        for uid in ordered_uids:
+            state = self.readied_actions.get(uid)
             if state is None or state.expired:
                 continue
             owner = self.session.entity_registry.get(uid)
@@ -2103,13 +2123,20 @@ class Battle():
             # Avoid dispatching on the readier's own actions.
             if source is owner:
                 continue
-            if not owner.has_reaction(self):
+            if not owner.conscious() or owner.incapacitated() or not owner.has_reaction(self):
                 continue
             # Use the synthesised event name when this readier is waiting on a
             # visibility transition triggered by the current movement.
             effective_event = 'becomes_visible' if uid in synth_visibility_uids else event
             if not evaluate_trigger(state, effective_event, payload, self, owner):
                 continue
+            # Re-verify held-spell concentration is still intact before offering/firing.
+            if (state.action_spec or {}).get('kind') == 'spell':
+                conc = getattr(owner, 'concentration', None)
+                if conc is None or not getattr(conc, 'is_held_spell', False):
+                    state.expired = True
+                    self.clear_ready_action(owner)
+                    continue
             resolver = self._ready_action_resolver or default_resolver
             try:
                 action = resolver(state, effective_event, payload, self, owner)
@@ -2119,16 +2146,53 @@ class Battle():
                     'error': str(exc), 'description': state.description,
                 })
                 action = None
-            state.fire_count += 1
-            state.expired = True
-            self.clear_ready_action(owner)
             if action is None:
+                state.fire_count += 1
+                state.expired = True
+                self.clear_ready_action(owner)
                 self.event_manager.received_event({
                     'source': owner, 'event': 'ready_action_fizzled',
                     'description': state.description, 'trigger_event': effective_event,
                     'reason': getattr(state, 'last_fizzle_reason', None),
                 })
                 continue
+
+            # Route Ready trigger release through select_reaction for interactive/human controllers
+            # so the player can release or ignore the trigger (SRD 5.2.1 pp. 186-187).
+            controller = self.controller_for(owner) if owner in self.entities else None
+            if controller is not None and hasattr(controller, 'select_reaction') and (
+                not isinstance(controller, GenericController)
+                or getattr(controller, 'prompt_ready_trigger', False)
+            ):
+                trigger_event_dict = {
+                    'type': 'ready_trigger',
+                    'source': owner,
+                    'trigger_source': source,
+                    'trigger_event': effective_event,
+                    'description': state.description,
+                    'action_spec': dict(state.action_spec or {}),
+                }
+                choice = controller.select_reaction(
+                    owner, self, self.map_for(owner), [action], trigger_event_dict
+                )
+                if hasattr(choice, 'send'):
+                    from natural20.exceptions import AsyncReactionHandler
+                    handler = AsyncReactionHandler(owner, choice, action, 'ready_trigger')
+                    # Trigger context for the VTT prompt (reactions/
+                    # ready_trigger.html): mirrors handler.step_window in
+                    # reaction_steps.offer_step_window. The template reads
+                    # the description, the triggering event and the action
+                    # spec (kind == 'move' offers a destination picker).
+                    handler.trigger_event = trigger_event_dict
+                    raise handler
+                if choice is None:
+                    # Player ignored this trigger occurrence: spend no reaction, keep Ready active.
+                    continue
+                action = choice
+
+            state.fire_count += 1
+            state.expired = True
+            self.clear_ready_action(owner)
             try:
                 self.event_manager.received_event({
                     'source': owner, 'event': 'ready_action_fired',
@@ -2420,7 +2484,7 @@ class Battle():
         entity_group = self.entities[entity]['group']
  
         attack_range = compute_max_weapon_range(self.session, action, range)
-        if attack_range is None and getattr(action, "action_type", None) in ("grapple", "shove", "push"):
+        if attack_range is None and getattr(action, "action_type", None) in ("grapple", "shove", "push", "flurry_of_blows"):
             attack_range = 5
 
         if attack_range is None:

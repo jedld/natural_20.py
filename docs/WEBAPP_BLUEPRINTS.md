@@ -563,6 +563,45 @@ Tests: `static/engine.test.js` (ReactionQueue suite) and
 `tests/webapp/test_reaction_endpoint.py` (chained prompt + dismiss
 broadcast).
 
+Reaction prompt transport details:
+
+- `GET /reaction` renders `reaction_template_for(handler.reaction_type)` —
+  `reactions/<type>.html` with a `reactions/generic.html` fallback
+  (`helpers/template_globals.py`). Current partials: `counterspell.html`,
+  `ready_trigger.html` (Ready trigger release — reads `handler.trigger_event`
+  for the description, the firing event and the action spec; a prepared
+  `kind: move` adds a **Pick a destination** button) and `reaction_step.html`
+  (reaction step windows).
+- `POST /reaction` accepts `reaction=no-reaction` (pass),
+  `reaction=step-move` (reaction step window: the drawn path becomes a
+  `reaction_move`-flagged `MoveAction` via `_reaction_step_move`), or an
+  action uid from `valid_actions_str`. Any held/prepared move may carry a
+  `path` form field (JSON `[[x, y], ...]`) that re-anchors
+  `handler.action.move_path` — that is how the ready-trigger destination
+  picker and the step-move flow deliver the drawn route.
+- **Reaction step windows** (Mantle of Inspiration and friends,
+  `natural20/utils/reaction_steps.py`): `GET /reaction_step` renders the
+  passive prompt for every combatant holding an open window that was never
+  asked about (silent while an async `reaction_step` offer owns the UI);
+  `POST /reaction_step/skip` closes a window early without spending the
+  reaction. `MoveAction` carries `reaction_move` (init/to_dict/from_dict/
+  clone): a fresh full-speed budget paid with the reaction, opportunity
+  attacks skipped, and the open window closes when it fires. The `/action`
+  route auto-converts an out-of-turn move by a windowed creature into the
+  reaction step, and MCP `actions.move` takes the same `altitude_ft`/path
+  flow.
+- `engine.js`: `ReactionQueue._pump` fetches `/reaction` then
+  `/reaction_step`; socket cases `reaction_step_window` / `reaction_step_end`
+  (emitted by `helpers/effects.py::_on_reaction_step_window` /
+  `_on_reaction_step_end`, registered in `register_effect_listeners`) toast
+  the grant and refresh the queue; `.reaction-step-move` starts the move flow
+  (`beginReactionStepMove`) and `.ready-trigger-move` opens the destination
+  picker for a held move.
+- Ready trigger release (`battle.py::Battle._dispatch_readied_actions`)
+  attaches `handler.trigger_event` (trigger source, firing event, description,
+  action spec) before raising the handler, so `ready_trigger.html` can render
+  the full context. See `docs/REACTIONS.md` → "Ready action flow".
+
 ### Who may end a turn (`/end_turn`)
 
 `POST /end_turn` ends **whatever turn is current**, so it is authorized twice:

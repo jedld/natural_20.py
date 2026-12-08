@@ -272,6 +272,23 @@ def evaluate_trigger(state: ReadyActionState, event_name: str,
             range_ft = float(trigger.get('range_ft', 5))
         except Exception:
             range_ft = 5.0
+        if event_name == 'movement' and isinstance(event_payload, dict):
+            move_path = event_payload.get('move_path') or []
+            if len(move_path) >= 2:
+                owner_pos = _entity_position(battle, owner)
+                battle_map = battle.map_for(owner) if battle is not None else None
+                fpg = float(getattr(battle_map, 'feet_per_grid', 5) or 5)
+                if owner_pos is not None:
+                    start_pos = move_path[0]
+                    start_ft = max(abs(owner_pos[0] - start_pos[0]), abs(owner_pos[1] - start_pos[1])) * fpg
+                    if start_ft <= range_ft:
+                        # Already within range before moving: did not enter range.
+                        return False
+                    entered = any(
+                        max(abs(owner_pos[0] - step[0]), abs(owner_pos[1] - step[1])) * fpg <= range_ft
+                        for step in move_path[1:]
+                    )
+                    return entered
         dist = _grid_distance_ft(battle, owner, actor)
         return dist is not None and dist <= range_ft
     # Unknown conditions are treated as "always" so the LLM is never silently
@@ -351,6 +368,12 @@ def normalize_action_spec(raw: Any) -> Dict[str, Any]:
         spec['direction'] = str(raw.get('direction') or 'away').lower()
         target = raw.get('target')
         spec['target_uid'] = str(target).strip() if target else None
+        if raw.get('destination') is not None:
+            dest = raw.get('destination')
+            if isinstance(dest, (list, tuple)) and len(dest) == 2:
+                spec['destination'] = [int(dest[0]), int(dest[1])]
+        if raw.get('move_path') is not None and isinstance(raw.get('move_path'), list):
+            spec['move_path'] = [[int(st[0]), int(st[1])] for st in raw.get('move_path') if isinstance(st, (list, tuple)) and len(st) == 2]
     elif kind == 'use_item':
         # ``item`` is the inventory slug (e.g. 'healing_potion'). ``target_uid``
         # is the recipient (defaults to the trigger actor at fire time, e.g.
@@ -708,8 +731,67 @@ def default_resolver(state: ReadyActionState, event_name: str,
             pass
         return final_action
 
-    # Held moves are not handled by the default resolver. The webapp registers
-    # a richer LLM-backed resolver for these cases.
+    if kind == 'move':
+        from natural20.actions.move_action import MoveAction
+        try:
+            from natural20.utils.path_finding import compute_path
+        except Exception:
+            compute_path = None
+        battle_map = battle.map_for(owner) if battle is not None else None
+        if battle_map is None:
+            _set_reason(state, 'readier is not on any map')
+            return None
+        cur_pos = _entity_position(battle, owner)
+        if cur_pos is None:
+            _set_reason(state, 'readier has no map position')
+            return None
+        max_steps = max(0, int(owner.speed() // (getattr(battle_map, 'feet_per_grid', 5) or 5)))
+        if max_steps <= 0:
+            _set_reason(state, 'readier has 0 speed')
+            return None
+        path = None
+        if spec.get('move_path'):
+            raw_path = [tuple(pt) for pt in spec['move_path']]
+            if raw_path and raw_path[0] != tuple(cur_pos):
+                raw_path = [tuple(cur_pos)] + raw_path
+            if len(raw_path) >= 2:
+                path = raw_path[: max_steps + 1]
+        elif spec.get('destination'):
+            dest = tuple(spec['destination'])
+            if dest != tuple(cur_pos):
+                try:
+                    computed = compute_path(battle_map, owner, cur_pos, dest, battle=battle) if compute_path else None
+                except Exception:
+                    computed = None
+                if computed and len(computed) >= 2:
+                    path = [tuple(pt) for pt in computed[: max_steps + 1]]
+                elif max(abs(dest[0] - cur_pos[0]), abs(dest[1] - cur_pos[1])) <= max_steps:
+                    step_path = [tuple(cur_pos)]
+                    cx, cy = cur_pos
+                    while (cx, cy) != dest and len(step_path) - 1 < max_steps:
+                        cx += (1 if dest[0] > cx else -1 if dest[0] < cx else 0)
+                        cy += (1 if dest[1] > cy else -1 if dest[1] < cy else 0)
+                        if not battle_map.passable(owner, cx, cy, battle=battle, allow_squeeze=False):
+                            break
+                        step_path.append((cx, cy))
+                    if len(step_path) >= 2:
+                        path = step_path
+        if not path or len(path) < 2:
+            _set_reason(state, 'held move has no valid path')
+            return None
+        # MoveAction.can is deliberately NOT consulted here: this fires as
+        # the readier's reaction, outside their own turn, where the real
+        # gate is has_reaction() (checked by _dispatch_readied_actions
+        # before the resolver runs) and the movement budget is read from
+        # the readier's battle entity state inside MoveAction.resolve.
+        # Opportunity attacks still trigger inside resolve/apply via
+        # retrieve_opportunity_attacks — leaving an enemy's reach on the
+        # way out punishes the held move just like any other move.
+        move_act = MoveAction(battle.session, owner, 'move')
+        move_act.move_path = path
+        move_act.as_reaction = True
+        return move_act
+
     _set_reason(state, f"no default resolver implementation for kind '{kind or 'unknown'}'")
     return None
 

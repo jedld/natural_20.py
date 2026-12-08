@@ -3,7 +3,12 @@ name: Python Tests
 on:
   push:
     branches: ["**"]
-  pull_request:
+  # pull_request_target (not pull_request): the workflow runs in the base
+  # repo's context, so repository secrets (the submodule deploy keys) are
+  # available even for PRs opened from forks. Plain pull_request runs only
+  # receive GITHUB_TOKEN, which made the private submodule checkout fail
+  # with "Load key ...: error in libcrypto" on fork PRs.
+  pull_request_target:
     branches: ["**"]
 
 jobs:
@@ -13,6 +18,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # pull_request_target checks out the *base* branch by default;
+          # pin the PR head commit so the tests run the contributor's code.
+          ref: ${{ github.event.pull_request.head.sha || github.ref }}
 
       - name: Checkout private submodules
         uses: ./.github/actions/submodule-checkout
@@ -57,6 +66,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # pull_request_target checks out the *base* branch by default;
+          # pin the PR head commit so the tests run the contributor's code.
+          ref: ${{ github.event.pull_request.head.sha || github.ref }}
 
       - name: Checkout private submodules
         uses: ./.github/actions/submodule-checkout

@@ -21,6 +21,32 @@ plus multi-representers for spells, zones, tiles and untagged effect objects.
   values) back to live entities via `session.entity_by_uid`
   (`EntityRegistry` keys are normalized `str(uid)`).
 
+## Object lifetime and registry pinning
+
+`EntityRegistry.register` stores entities **weakly** (a `WeakValueDictionary`),
+so an object with no other strong reference can be reclaimed by the cyclic GC.
+A freshly placed map pins its objects with strong refs
+(`Map.place_object` → `entity_registry.pin`), but a map rebuilt from a save
+(`Map.from_dict`) historically only re-registered them weakly. The grid cells
+(`ObjectsGrid`) store **uid strings** and `ObjectsCellProxy.__iter__` resolves
+them through the registry, silently skipping uids whose weakref died — so a
+full `gc.collect()` could reclaim reloaded objects (kept alive only by
+skill-closure self-cycles) and leave tiles silently unresolvable, e.g.
+`kind_of_door` diverging between the original and the reloaded map.
+
+Both rebuild paths now pin with strong refs:
+
+- `Map.from_dict` registers grid objects, interactable objects, entities and
+  token entities through a local `_pin` helper (`session.register_entity` +
+  `entity_registry.pin`).
+- `Session.rebuild_entity_registry` (run by `Serialization.deserialize`) pins
+  everything it scans — map entities, interactable objects, grid objects, token
+  entities, battle entities and combat order — through `_pin_reg`.
+
+`EntityRegistry.unregister` pops from both the weak and the strong maps, so
+removed objects are still released. Regression test:
+`tests/test_serialization.py::TestSerialization::test_reloaded_map_objects_survive_full_gc`.
+
 ## The self-reference cycle problem (and fix)
 
 When an entity is self-linked — e.g. Strahd's Mirror Image descriptor with

@@ -149,6 +149,17 @@ class TestMonk(unittest.TestCase):
         state['martial_arts_pending'] = True
         self.assertTrue(MartialArtsBonusAttackAction.can(self.monk, self.battle))
 
+    def test_flurry_of_blows_valid_targets_for_defaults_to_5ft_reach(self):
+        target = self._spawn_dummy_target()
+        self.map.move_to(self.monk, 4, 5, self.battle)
+        state = self.battle.entity_state_for(self.monk)
+        state['martial_arts_pending'] = True
+        action = FlurryOfBlowsAction(self.session, self.monk, 'flurry_of_blows')
+        self.assertEqual(action.using, 'unarmed_attack')
+        self.assertEqual(action.attack_range(), 5)
+        targets = self.battle.valid_targets_for(self.monk, action, target_types=['enemies'])
+        self.assertIn(target, targets)
+
 
 if __name__ == '__main__':
     unittest.main()

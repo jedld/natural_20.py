@@ -121,14 +121,14 @@ class MantleOfInspirationAction(Action):
             for creature in list(self.targets):
                 if creature is None:
                     continue
+                feet = creature.speed() if hasattr(creature, 'speed') else 0
                 move = reaction_steps.offer_step_window(
-                    battle, self, creature,
-                    creature.speed() if hasattr(creature, 'speed') else 0,
-                    STEP_KIND, source=source,
+                    battle, self, creature, feet, STEP_KIND, source=source,
                 )
                 if move is None:
                     continue
-                move.resolve(session, battle.map_for(creature), {'battle': battle})
+                step_map = battle.map_for(creature) or battle_map
+                move.resolve(session, step_map, {'battle': battle})
                 items = list(move.result or [])
                 if not items:
                     continue

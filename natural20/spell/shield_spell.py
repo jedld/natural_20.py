@@ -62,16 +62,38 @@ class ShieldSpell(Spell):
         except Exception:
             shield_bonus = 5
 
-        if attack_roll is None or (
+        entity_controller = battle.controller_for(entity)
+        if entity_controller is None:
+            return [[], False]
+
+        from natural20.generic_controller import GenericController
+        human_any_hit = (
+            not isinstance(entity_controller, GenericController)
+            or bool(getattr(entity_controller, 'offer_shield_on_any_hit', False))
+        )
+        is_hit = attack_roll is None or (
+            not attack_roll.nat_1()
+            and (attack_roll.nat_20() or attack_roll.result() >= effective_ac)
+        )
+        is_near_miss = attack_roll is None or (
             attack_roll.result() in range(effective_ac, effective_ac + shield_bonus)
-            # Never spend the slot/reaction on a natural 20 (it hits even at
-            # +5 AC) or a natural 1 (it already missed).
             and not attack_roll.nat_20()
             and not attack_roll.nat_1()
-        ):
-            entity_controller = battle.controller_for(entity)
-            if entity_controller is None:
-                return [[], False]
+        )
+        # Hoisted above the offer decision: the any-hit gate must exclude
+        # rolls Shield cannot flip. On a natural 20 the +5 AC changes nothing
+        # (20 + shield bonus still misses only if the DM fudges), so offering
+        # there can only burn the reaction and the 1st-level slot — the base
+        # deliberately skips those. ``blocks_attack`` also feeds the UI event.
+        blocks_attack_preview = (
+            attack_roll is None
+            or (
+                effective_ac is not None
+                and not attack_roll.nat_20()
+                and attack_roll.result() < effective_ac + shield_bonus
+            )
+        )
+        if is_near_miss or (human_any_hit and is_hit and blocks_attack_preview):
 
             if ShieldSpell.is_active_on(entity):
                 return [[], False]
@@ -104,7 +126,10 @@ class ShieldSpell(Spell):
                 'source': entity,
                 'effect': shield_spell,
                 'spell': spell,
-                'trigger': 'shield'
+                'trigger': 'shield',
+                'blocks_attack': bool(blocks_attack_preview),
+                'attack_total': attack_roll.result() if attack_roll is not None else None,
+                'effective_ac': effective_ac,
             }
             if original_action:
                 stored_reaction = original_action.has_async_reaction_for_source(entity, 'shield')

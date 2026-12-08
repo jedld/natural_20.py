@@ -90,7 +90,12 @@ def simplify_path(path):
 
 
 def requires_squeeze(entity: Entity, pos_x, pos_y, map, battle=None):
-    return not map.passable(entity, pos_x, pos_y, battle, False) and map.passable(entity, pos_x, pos_y, battle, True)
+    if entity is None or entity.token_size() <= 1:
+        return False
+    return (
+        not map.passable(entity, pos_x, pos_y, battle=None, allow_squeeze=False)
+        and map.passable(entity, pos_x, pos_y, battle, allow_squeeze=True)
+    )
 
 
 def pass_through_creature_run(entity, map, battle, cur_x, cur_y, dx, dy, max_steps):
@@ -317,6 +322,7 @@ def retrieve_opportunity_attacks(entity, move_list, battle):
 
 
 def opportunity_attack_list(entity, current_moves, battle, map):
+    from natural20.utils.monster_traits import is_charmed_by
     opponents = battle.opponents_of(entity)
     entered_melee_range = set()
     left_melee_range = []
@@ -331,5 +337,19 @@ def opportunity_attack_list(entity, current_moves, battle, map):
             if enemy.entered_melee(map, entity, *path):
                 entered_melee_range.add(enemy)
             elif enemy in entered_melee_range and not enemy.entered_melee(map, entity, *path) and not (entity.class_feature('flyby') and entity.flying):
-                left_melee_range.append({'source': enemy, 'path': index})
+                # SRD 5.2.1 pp. 185, 190: OA requires seeing the mover at the
+                # provoking square and not being Charmed by the mover.
+                # Provoking square: the square just stepped FROM, where the
+                # mover left the enemy's reach. At index == 0 the
+                # entered_melee_range set is still empty so the elif cannot
+                # fire — the else branch is unreachable in practice, kept for
+                # totality (there path == current_moves[0] anyway).
+                provoking_pos = current_moves[index - 1] if index > 0 else current_moves[0]
+                charmed_by_mover = is_charmed_by(enemy, entity)
+                # can_see already accounts for altitude/elevation: the sight
+                # height adds altitude_ft for flyers
+                # (_sight_height_above_surface) and terrain_blocks_ray occludes
+                # rays over intervening high ground.
+                if not charmed_by_mover and map.can_see(enemy, entity, entity_2_pos=provoking_pos):
+                    left_melee_range.append({'source': enemy, 'path': index})
     return left_melee_range

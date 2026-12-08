@@ -364,7 +364,8 @@ how "decline" is represented: **[REACTIONS.md](REACTIONS.md)**.
 - **Choices:** one Counterspell action per slot level the creature can spend. The VTT shows them in `reactions/counterspell.html`. `GenericController` (and LLM/JEV, which inherit it) uses `choose_counterspell`: it never counters cantrips. Under 2014 rules it upcasts to the lowest slot that auto-succeeds; under 2024 rules it always uses the lowest slot.
 - **Outcome:** a successful counter replaces the spell's result with the check events plus `spell_countered`. The caster still loses the action. Under 2014 rules the caster's slot is also spent; under 2024 rules it isn't. A failed counter lets the next eligible creature try, then the spell resolves normally.
 - **Async players:** `WebController` prompts raise `AsyncReactionHandler(reaction_type='counterspell')`. Progress is cached on the action (`_counterspell_state`), so re-resolving after the prompt doesn't re-ask or re-charge creatures that already reacted. `Action.add_reaction` stores answers per source, so several creatures can be asked during one action.
-- **Not modelled:** countering a Counterspell (the counter resolves directly, not through `SpellAction.resolve`), and readied spells being released (`skip_consume_at_resolve`).
+- **Readied spells:** the Ready action (`natural20/ready_action.py`) pays the slot at declare time (`prepare_held_spell`) and starts concentration on a `HeldSpellEffect` marker; a broken concentration dissipates the held magic (`ready_action_dissipated`, no slot refund). At release the built `SpellAction` carries `skip_consume_at_resolve`, so the slot is not charged twice — and the counterspell window above is gated on that same flag, so it is skipped for the release (the spell was already cast when it was readied).
+- **Not modelled:** countering a Counterspell (the counter resolves directly through the spell class's `resolve`, not through `SpellAction.resolve`, so no nested counterspell window runs for it).
 
 ### Reaction-spell budget (both editions)
 
@@ -491,6 +492,13 @@ Both editions end your current concentration as soon as you cast another concent
 Attackers who are blinded, can't see the caster, or perceive the caster with `blindsight` / `truesight` in range are unaffected. A diverted attack logs a `mirror_image_duplicate` event in place of the plain miss line: "...but struck one of X's Mirror Image duplicates instead (duplicate roll ...). The duplicate vanishes (2 left)." The VTT tile carries `mirror_images` (duplicates left). `status_effects.js` draws one drifting, translucent copy of the token per duplicate, and the 3D client shows a pale-blue ring.
 
 Spells that make several attack rolls in one cast (Scorching Ray, Eldritch Blast) pass `opts['attack_index']` to `evaluate_spell_attack`. Each ray then gets its own roll, cached per index for re-resolves. One-shot advantage such as Guiding Bolt's is used up by the first ray only.
+
+**Sequential ray resolution** (issue #28, SRD 5.2.1 p.161 "Make a ranged spell attack for each ray"): *Scorching Ray* resolves its rays one at a time inside `ScorchingRaySpell.resolve` — ray *i*'s damage is applied (`_apply_ray_damage_now`, mirroring the `spell_damage` branch of `SpellAction.apply`) before ray *i+1* is rolled. Consequences:
+
+- A later ray's *Shield* offer sees the target's post-damage state: a foe knocked to 0 HP by rays 1-2 is unconscious, so it gets no Shield offer on ray 3 (Shield requires a conscious creature), and attacks against the now-unconscious foe reflect that.
+- The combat log keeps ray order: ray 1's damage line is logged before ray 3's Shield reaction is processed.
+- Each ray is tagged `ray_index` and `_ray_retargeted` at resolve. A ray whose assigned target is already dead (killed by an earlier ray of the same cast) re-aims at the nearest living enemy the caster can see within range (`_ray_retarget_candidate`) and makes a fresh attack roll, logged as a `spell_ray_retarget` event. Rays damaged at resolve time carry `_damage_applied` so the commit-time pass does not apply them twice; a retargeted ray clears that flag so its fresh roll lands on the new target at commit.
+- Per-ray spell roll bonuses (Alchemical Savant) are applied inside the resolve loop (`apply_spell_roll_bonuses` per ray), so each ray can carry the bonus; the whole-result pass in `SpellAction.resolve` skips items already tagged `roll_bonuses` (idempotency guard).
 
 ### Targeting wards, action restrictions and spell follow-ups
 
@@ -717,11 +725,13 @@ games; fixed on `master` with regression tests in
 - **Bless/Bane on death saving throws** (`Entity.death_saving_throw`):
   death saves are saving throws, so the d4 riders join the d20 (the
   `DieRolls` sum keeps `nat_20()`/`nat_1()` reading the d20 face).
-- **Scorching Ray re-aims lost rays** (`ScorchingRaySpell.apply`): each
-  ray is tagged `ray_index` at resolve; when a ray's target is already
-  dead by the time the ray lands, it re-aims at the nearest living enemy
-  the caster can see within range and makes a fresh attack roll (logged
-  as a `spell_ray_retarget` event).
+- **Scorching Ray re-aims lost rays** (`ScorchingRaySpell.resolve` /
+  `.apply`): each ray is tagged `ray_index` at resolve; rays resolve one
+  at a time (damage applied before the next ray is rolled — see
+  "Sequential ray resolution" above), and when a ray's target is already
+  dead by the time the ray is rolled, it re-aims at the nearest living
+  enemy the caster can see within range and makes a fresh attack roll
+  (logged as a `spell_ray_retarget` event).
 - **Free casts don't spend slots** (`Spell.consume` +
   `spell_requirements.spells_this_turn_issue`): every `casted_spells`
   entry now carries `slot_paid`; the 2024 "One Spell with a Spell Slot

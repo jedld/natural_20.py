@@ -40,6 +40,7 @@ Each caller builds its own `valid_actions` and a typed `event` dict
 | Hit reactions / giant ancestry | `utils/giant_ancestry.py`, entity `hit_reactions` |
 | Mounted rider options | `utils/mounted_combat.py` |
 | Reaction step windows | `utils/reaction_steps.py` (`REACTION_STEP_TYPE` event) |
+| Ready trigger release | `battle.py::Battle._dispatch_readied_actions` (event type: ready_trigger) |
 | Attack-option riders | `actions/attack_option_action.py` |
 | Uncanny Dodge | `utils/attack_util.offer_uncanny_dodge` (event `type: uncanny_dodge`) |
 | Reaction casts triggered by being hit (Hellish Rebuke, Absorb Elements, …) | `utils/reaction_casts.hit_reaction_window` |
@@ -54,6 +55,103 @@ through the same `select_reaction` contract.
 
 Not `select_reaction`: **Bardic Inspiration** (`prompt_bardic_inspiration`)
 and **legendary actions** (queue a legendary phase instead of a prompt).
+
+## Ready action flow
+
+The Ready (Hold) action is a two-phase reaction window: on its turn the
+creature spends its action to **declare** a trigger and a prepared action,
+then **releases** that action with its reaction when the trigger fires. The
+state lives in `battle.readied_actions` (a dict keyed by entity uid, so it is
+save/load safe via `ReadyActionState.to_dict`/`from_dict`); the record and
+helpers are in `natural20/ready_action.py`, the action itself in
+`natural20/actions/ready_action.py`.
+
+### Declare
+
+`ReadyAction.can` needs an unspent action, no Readied action already held (a
+creature cannot stack Readies), and a reaction available to pay later.
+`ReadyAction.apply` builds a `ReadyActionState` and registers it in
+`battle.readied_actions`, consumes the action, and logs
+`ready_action_declared`. The webapp parses the player's free-text declaration
+("if the goblin steps next to me, I attack with my longsword") into the state's
+normalized `trigger` + `action_spec` pair with an LLM-assisted parser
+(`webapp/ready_action_handler.py`), falling back to a deterministic
+rule-based parser when no provider is available.
+
+Readying a **spell** is RAW-accurate: `prepare_held_spell` validates a
+`1:action` casting time, pays the slot (and the casted-this-turn tally) up
+front, and starts concentration on a `HeldSpellEffect` marker. A broken
+concentration expires the state (`ready_action_dissipated`; the slot is
+**not** refunded — the spell was already cast at ready time). At release the
+built `SpellAction` carries `skip_consume_at_resolve` so the slot is not
+charged twice, and releasing drops the held-spell concentration.
+
+### Triggers
+
+`Battle.trigger_event` runs `_dispatch_readied_actions` whenever
+`battle.readied_actions` is non-empty. Supported trigger events
+(`SUPPORTED_TRIGGER_EVENTS`):
+
+| Event | Fires when |
+|---|---|
+| `movement` | a creature finishes a move |
+| `start_of_turn` | a creature's turn begins |
+| `attacked` | the readier is attacked |
+| `becomes_visible` | synthesised from a move: the source was hidden at the path's start and is visible now |
+| `goes_down` | synthesised from the `unconscious` / `died` events (a creature drops, falls unconscious or dies) |
+| `on_command` | an ally utters a recognised command word (fired by the conversation pipeline; `command_phrase` substring match) |
+| `object_interaction` | an object is interacted with (door opens/closes/unlocks; `object_action` scoping) |
+| `ally_attacks` | an ally makes an attack (`attack_target_uid` scoping; auto-targets the enemy the ally hit) |
+
+Each trigger also carries a `condition` and a `subject_filter`:
+
+- **Conditions:** `always`, `starts_turn` (only fires on a turn start),
+  `adjacent_to_self` (the actor ends within 5 ft), `within_range` (uses
+  `range_ft`; for a movement trigger the actor must *enter* range — already
+  being inside does not count). Unknown conditions fall through to `always`.
+- **Subject filters:** `all` / `any` / `self` / `allies` / `enemies`, plus an
+  explicit `subject_uids` list. `normalize_trigger` coerces malformed values
+  to safe defaults (event defaults to `movement`; the filter defaults to
+  `enemies`, or `allies` for the friendly events `goes_down`/`on_command`/
+  `ally_attacks`).
+
+### Release
+
+Readiers are dispatched strictly in `battle.entities` registration order, and
+the readier's own events never fire it. A readier is only considered when
+conscious, not incapacitated, and still holding a reaction; held-spell
+concentration is re-verified before the release is offered.
+
+The resolver — the LLM-aware `resolve_fired_ready_action` registered via
+`Battle.set_ready_action_resolver` in the webapp, or the deterministic
+`default_resolver` — turns the state into a concrete Action (`attack`,
+`spell`, `move`, `use_item`) or returns `None`. A `None` expires the state and
+logs `ready_action_fizzled` with the recorded reason.
+
+The release is then routed through the readier's controller when it offers
+`select_reaction` and is **not** a `GenericController`, or when it sets
+`prompt_ready_trigger`:
+
+```python
+choice = controller.select_reaction(owner, battle, map, [action], trigger_event)
+```
+
+with event `type: 'ready_trigger'` (carrying `trigger_source`,
+`trigger_event`, `description`, `action_spec`):
+
+- **Interactive controllers** get the release offered. A human controller
+  yields, so the engine raises `AsyncReactionHandler` with
+  `handler.trigger_event` attached and the game loop parks. The VTT renders
+  `reactions/ready_trigger.html`; the player answers `POST /reaction` with the
+  chosen action uid — or `no-reaction`, which ignores this occurrence (no
+  reaction spent, the Ready stays active for later). A prepared *move* adds a
+  destination picker whose drawn path rides along as the `path` form field.
+- **`GenericController`-based controllers** (AI, and the plain `WebController`)
+  skip the prompt and commit the resolver's pick directly.
+
+Firing logs `ready_action_fired` and commits the action through the normal
+`Battle.action`/`commit` pipeline with `as_reaction=True`; a resolver or
+commit failure logs `ready_action_error`.
 
 ## Order when several creatures react to one trigger
 
