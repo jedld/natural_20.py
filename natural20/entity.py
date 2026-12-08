@@ -2934,6 +2934,14 @@ class Entity(EntityStateEvaluator, Notable):
             'attacks_this_turn': 0,
         })
 
+        # Reaction step window (Mantle of Inspiration and friends,
+        # natural20/utils/reaction_steps.py): the window closes when the
+        # creature's next turn begins — until then the step may be taken at
+        # any point (out-of-turn moves through the /action route convert to
+        # it automatically).
+        from natural20.utils import reaction_steps
+        reaction_steps.clear_step_window(battle, self)
+
         self._reset_spiritual_weapon(battle)
 
         # Help expires at the start of the helper's next turn (handled above), not the recipient's.

@@ -3,10 +3,11 @@
 As a bonus action, expend one use of Bardic Inspiration and choose up to
 your Charisma modifier (minimum one) creatures you can see within 60 feet
 of yourself. Each target temporarily gains hit points equal to twice your
-Bardic Inspiration die (rolled once for all targets).
-
-RAW also lets you teleport each target up to 15 feet; not modelled here
-(documented simplification — see user_levels/dnd_pvp/IMPORT_NOTES.md).
+Bardic Inspiration die (rolled once for all targets), and may then use its
+reaction to move up to its speed without provoking opportunity attacks —
+a reaction step window (natural20/utils/reaction_steps.py) offered through
+each target's own controller: AI controllers answer synchronously, a human
+controller pauses the loop until the player confirms a move or declines.
 """
 
 from __future__ import annotations
@@ -88,6 +89,27 @@ class MantleOfInspirationAction(Action):
             'action_cost': 'bonus_action',
             'battle': battle,
         }]
+        # Reaction step window: each target may use its reaction to move up
+        # to its speed without provoking opportunity attacks. The offer goes
+        # to each target's OWN controller (natural20/utils/reaction_steps.py)
+        # — never the grantor's: an AI controller answers synchronously and
+        # its step is folded into this action's result; a WebController
+        # pauses the loop (AsyncReactionHandler) until the player confirms a
+        # move or declines, and the window then stays open for the creature
+        # to use later in the battle.
+        if battle is not None:
+            from natural20.utils import reaction_steps
+            for creature in self.targets:
+                if creature is None:
+                    continue
+                feet = creature.speed() if hasattr(creature, 'speed') else 0
+                chosen = reaction_steps.offer_step_window(
+                    battle, self, creature, feet, 'mantle_step', source=source)
+                if chosen is not None:
+                    step_map = battle.map_for(creature) or battle_map
+                    resolved = chosen.resolve(session, step_map, opts)
+                    if hasattr(resolved, 'result'):
+                        self.result.extend(resolved.result)
         return self
 
     @staticmethod
