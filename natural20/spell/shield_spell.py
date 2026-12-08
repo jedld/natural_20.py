@@ -80,7 +80,20 @@ class ShieldSpell(Spell):
             and not attack_roll.nat_20()
             and not attack_roll.nat_1()
         )
-        if is_near_miss or (human_any_hit and is_hit):
+        # Hoisted above the offer decision: the any-hit gate must exclude
+        # rolls Shield cannot flip. On a natural 20 the +5 AC changes nothing
+        # (20 + shield bonus still misses only if the DM fudges), so offering
+        # there can only burn the reaction and the 1st-level slot — the base
+        # deliberately skips those. ``blocks_attack`` also feeds the UI event.
+        blocks_attack_preview = (
+            attack_roll is None
+            or (
+                effective_ac is not None
+                and not attack_roll.nat_20()
+                and attack_roll.result() < effective_ac + shield_bonus
+            )
+        )
+        if is_near_miss or (human_any_hit and is_hit and blocks_attack_preview):
 
             if ShieldSpell.is_active_on(entity):
                 return [[], False]
@@ -107,14 +120,6 @@ class ShieldSpell(Spell):
             shield_spell.action = action
             action.spell_action = shield_spell
             valid_actions = [action]
-            blocks_attack_preview = (
-                attack_roll is None
-                or (
-                    effective_ac is not None
-                    and not attack_roll.nat_20()
-                    and attack_roll.result() < effective_ac + shield_bonus
-                )
-            )
             event = {
                 'type': 'shield',
                 'target': entity,

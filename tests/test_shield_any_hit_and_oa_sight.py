@@ -33,6 +33,9 @@ def test_oa_excludes_charmed_enemy_and_checks_provoking_square_sight():
     assert len(oas) == 1 and oas[0]["source"] is enemy
     assert (2, 1) in calls
 
-    # Charmed by mover -> OA excluded
-    enemy.charmed_by = lambda other: other is mover
+    # Charmed by mover -> OA excluded. Real charm state: apply_charm stores
+    # the charmer in enemy.attributes['charmed_by'] and syncs the 'charmed'
+    # status; is_charmed_by(enemy, mover) reads that table back.
+    from natural20.utils.monster_traits import apply_charm
+    assert apply_charm(enemy, mover) is True
     assert opportunity_attack_list(mover, [(2, 1), (3, 1)], battle, bmap) == []
