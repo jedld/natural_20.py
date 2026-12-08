@@ -1353,15 +1353,32 @@ class Battle():
                     continue
             elif current.incapacitated() and not current.dead():
                 # Stunned, paralyzed, sleep, petrified, or generic
-                # ``incapacitated``: the entity uses up its turn slot but
-                # takes no actions and has no movement. Emit a hook so
-                # observers (UI, logs, AI) can react.
+                # ``incapacitated``: the entity uses up its turn slot. SRD
+                # 5.2.1 Incapacitated: "You can't take any action, Bonus
+                # Action, or Reaction" — but only Paralyzed / Petrified /
+                # Unconscious / Restrained set "Speed 0" (issue #34 Q5), so
+                # refresh the turn resources (reset_turn grants the movement
+                # budget from the creature's Speed) and then zero the action
+                # budgets the condition removes. Emit a hook so observers
+                # (UI, logs, AI) can react. The callback still plays the turn
+                # (mirroring the webapp's ai_loop call here): a 2024 stunned
+                # creature keeps its Speed and walks, while the zero-speed
+                # conditions come out of MoveAction with a 0 budget.
+                current.reset_turn(self)
+                _incap_state = self.entity_state_for(current)
+                if _incap_state is not None:
+                    _incap_state['action'] = 0
+                    _incap_state['bonus_action'] = 0
+                    _incap_state['reaction'] = 0
+                    _incap_state['reaction_spell'] = 0
                 self.event_manager.received_event({
                     'event': 'turn_skipped',
                     'target': current,
                     'reason': 'incapacitated',
                     'statuses': list(current.statuses),
                 })
+                if callback(current):
+                    continue
 
             current.resolve_trigger('end_of_turn', {'battle': self})
             self.eval_legendary_action()
@@ -2127,8 +2144,14 @@ class Battle():
                     'error': str(exc), 'description': state.description,
                 })
 
-    def register_zone(self, zone):
+    def register_zone(self, zone, *, notify: bool = True):
         """Register a ``PersistentAoEZone`` so the battle ticks it.
+
+        ``notify`` emits a ``zone_changed`` event through the shared session
+        EventManager when the zone's tiles newly appear on a live map (UI
+        seam for map refreshes). Pass ``notify=False`` when the tiles were
+        already rendered -- promotion at battle start, or a save/load
+        re-registration, where the whole map re-renders anyway.
 
         Returns ``zone`` so spells can chain ``self.battle.register_zone(...)``.
         """
@@ -2136,7 +2159,22 @@ class Battle():
             return None
         if zone not in self.active_zones:
             self.active_zones.append(zone)
+            if notify:
+                self._notify_zone_changed('created', zone)
         return zone
+
+    def _notify_zone_changed(self, phase, zone):
+        """Best-effort UI notification that a persistent zone changed state."""
+        try:
+            self.event_manager.received_event({
+                'source': zone,
+                'event': 'zone_changed',
+                'phase': phase,
+                'zone_id': getattr(zone, 'id', None),
+                'zone_name': getattr(zone, 'name', None),
+            })
+        except Exception:
+            pass
 
     def unregister_zone(self, zone):
         if zone in self.active_zones:

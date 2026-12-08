@@ -843,6 +843,94 @@ replay bug (Nov-24). Regression tests are in the same
   slashing; hit-dice formulas must stay consistent with the listed
   maximum — Nov-29 follow-up).
 
+### Rules follow-ups (issue #34: 2024 Warlock vs SRD 5.2.1)
+
+Reported against the 2024 Warlock (Fiend) build. Regression tests:
+[`tests/test_hellish_rebuke.py`](../tests/test_hellish_rebuke.py),
+[`tests/test_warlock_2024_features.py`](../tests/test_warlock_2024_features.py),
+[`tests/test_stunned_movement.py`](../tests/test_stunned_movement.py),
+[`tests/test_divine_smite.py`](../tests/test_divine_smite.py),
+[`tests/test_absorb_elements.py`](../tests/test_absorb_elements.py) and
+[`n20-webapp/tests/webapp/test_eldritch_blast_route.py`](../n20-webapp/tests/webapp/test_eldritch_blast_route.py).
+
+- **Reactions take place immediately after their trigger** (Q1;
+  `Entity.take_damage`). SRD 5.2.1: *"In terms of timing, a Reaction
+  takes place immediately after its trigger unless the Reaction's
+  description says otherwise."* The damage-triggered reaction window
+  (Hellish Rebuke, Absorb Elements —
+  `natural20/utils/attack_util.after_take_damage_hook`) now opens after
+  the triggering hit has fully resolved: HP is applied and the
+  death-save / unconscious / beast-form-drop follow-ups have run. A
+  Warlock knocked out by the very blow that triggers Hellish Rebuke is
+  already Unconscious — Incapacitated means no reactions — so no Rebuke
+  fires; a Warlock at 1 HP still answers. Absorb Elements'
+  retroactive resistance still halves the triggering hit: the mitigated
+  portion is healed back onto the target and the pooled concentration
+  damage shrinks by it.
+- **Temporary HP still counts as "dealt damage"** (Q2). The reaction
+  gate mirrors the concentration gate (`should_trigger_damage`): a hit
+  fully absorbed by temporary HP opens the damage-reaction window just
+  like a Concentration save does; a hit that deals no damage opens
+  nothing.
+- **Eldritch Blast resolves beam-after-beam** (Q3;
+  `natural20/spell/eldritch_blast_spell.py`). Beams work like
+  Scorching Ray's rays: the target list is locked at cast time
+  (`select_target` with `num` = beam count from level), each beam rolls
+  its own attack and damage, and results feed the next beam — a target
+  dropped by beam 1 is dead for beam 2, and a beam-1 Repelling Blast
+  push lands before later beams resolve. When a beam's target dies
+  before the beam lands (killed by an earlier beam or an interrupting
+  reaction), `EldritchBlastSpell.apply` re-aims it at the nearest living
+  opposing enemy the caster can see within range (no total cover),
+  makes a fresh attack roll (logged as `spell_ray_retarget`), and a hit
+  there deals normal damage and carries its own Repelling Blast push.
+- **Repelling Blast push is optional** (Q4). With the invocation, the
+  cast opens a push menu — Push 10 ft / Push 5 ft / No push
+  (`select_choice`, `ai_first_only` so AI builds don't multiply every
+  target combination by every choice) — before targets are picked. The
+  answer is stored as `push_choice_ft` on the action (`None` = the
+  invocation's full distance) and only *narrows* each hit's push
+  (`min(choice, invocation)`); choosing 0 drops the push item entirely.
+  The VTT posts the answer as a top-level `choice` (the build-chain gate
+  is `if choice is not None`, so 0 is a valid answer), AI/MCP pass
+  `opts.choice`.
+- **"Straight away from you" when not aligned** (Q4;
+  `Entity.push_from`). The push direction is resolved against the
+  target's *bounding box*: source due north/south/east/west of the box
+  pushes straight along that axis; source at a diagonal corner pushes
+  diagonally; anything else (the source is neither axis-aligned nor at a
+  corner — e.g. reach-attacking from two squares off) falls back to a
+  push along the sign of the delta on both axes, i.e. the nearest
+  diagonal-ish direction away from the pusher. The feet offset is
+  converted to squares via `feet_per_grid`, then walked one square at a
+  time to the furthest legal square (terrain, occupants and map edges
+  respected), stopping early when blocked.
+- **Stunned keeps its Speed in 2024** (Q5; `Entity.speed`,
+  `PlayerCharacter.speed`, `Ruleset.stunned_sets_speed_zero`). SRD
+  5.2.1 sets "Speed 0" only for Paralyzed, Petrified and Unconscious
+  (plus the engine's `sleep`/`dead` equivalents); Stunned instead loses
+  Actions, Bonus Actions and Reactions through Incapacitated. So
+  `Entity.speed()` returns 0 for the zero-Speed statuses in both
+  editions, while Stunned goes through the ruleset hook: 2014 Stunned
+  says "can't move" (speed 0), 2024 keeps the creature's Speed.
+  `Battle.while_active`'s incapacitated branch refreshes the turn
+  (`reset_turn` grants the movement budget from Speed), zeroes the
+  action / bonus action / reaction / reaction-spell budgets, fires a
+  `turn_skipped` event and still plays the turn through the controller
+  callback (mirroring the webapp's `ai_loop`): a 2024 stunned creature
+  walks its full Speed off its own turn, while paralyzed / unconscious
+  creatures come out of `MoveAction` with a 0 budget.
+- **Divine Smite works with thrown melee weapons in 2024** (Q6;
+  `Paladin._is_valid_melee_hit`). SRD 5.2.1's trigger is *"immediately
+  after hitting a target with a Melee weapon or an Unarmed Strike"*, and
+  the Javelin is a Simple **Melee** weapon with the Thrown property — so
+  a thrown Javelin (or Handaxe, Spear, …) hit qualifies in 2024, and
+  Unarmed Strikes qualify too. 2014 keeps its narrower trigger ("when
+  you hit a creature with a melee weapon attack"): thrown hits are
+  rejected (a thrown manufactured weapon makes a *ranged* weapon
+  attack) and Unarmed Strikes don't count. Weapons whose type is
+  `ranged_attack` (the Dart) never qualify in either edition.
+
 ## SRD 5.2 Paladin features and devotions (2024)
 
 - **Spellcasting at level 1** (`natural20/entity_class/paladin.py::PALADIN_SPELL_SLOT_TABLE_2024`

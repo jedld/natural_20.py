@@ -3,6 +3,7 @@ weapon alternate modes, attack penalties and generic autobuild choice
 handling."""
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -128,6 +129,185 @@ def test_autobuild_select_choice_passes_values(campaign, warlock):
                       match={'select_spell': 'hex', 'select_choice': 'wis', 'select_target': goblin})
     built = [b for b in built or [] if b]
     assert built and built[0].spell_action.hexed_ability == 'wis'
+
+
+# ---------------------------------------------------------------------------
+# Issue #34: Eldritch Blast beams resolve like Scorching Ray rays (Q3) and
+# Repelling Blast's push becomes an optional 0 / 5 / 10 ft choice (Q4).
+# ---------------------------------------------------------------------------
+
+
+def _eb_battle(campaign, warlock, foes):
+    """Warlock plus ``foes`` (list of (npc_type, name, x)) on the field map."""
+    battle_map = Map(campaign, 'maps/field')
+    battle = Battle(campaign, battle_map)
+    battle_map.add(warlock, 2, 5)
+    battle.add(warlock, 'a', add_to_initiative=True)
+    foes_out = []
+    for i, (npc_type, name, x) in enumerate(foes):
+        npc = Npc(campaign, npc_type, {'name': name})
+        battle_map.add(npc, x, 5)
+        battle.add(npc, 'b', add_to_initiative=True)
+        foes_out.append(npc)
+    battle.start(combat_order=[warlock] + foes_out)
+    warlock.reset_turn(battle)
+    for npc in foes_out:
+        npc.reset_turn(battle)
+    return battle_map, battle, foes_out
+
+
+def test_eldritch_blast_beam_retargets_after_the_first_kills(campaign, warlock):
+    """Issue #34 Q3: beams resolve beam-after-beam like Scorching Ray's rays.
+    When beam 1 kills its target, the beam aimed at that corpse re-aims at
+    the nearest living enemy and rolls a fresh attack."""
+    from unittest import mock
+    from natural20.action import Action
+    from natural20.spell.eldritch_blast_spell import EldritchBlastSpell
+
+    events = []
+    original = campaign.event_manager.received_event
+
+    def record(event):
+        events.append(event)
+        return original(event)
+    campaign.event_manager.received_event = record
+
+    battle_map, battle, (first, second) = _eb_battle(
+        campaign, warlock, [('goblin', 'first', 4), ('ogre', 'second', 6)])
+    first.attributes['hp'] = 1
+    before = second.hp()
+
+    props = campaign.load_spell('eldritch_blast')
+    spell = EldritchBlastSpell(campaign, warlock, 'EldritchBlastSpell', props)
+    fake_action = SimpleNamespace(target=[first, first, second], push_choice_ft=None)
+    with mock.patch.object(type(warlock), 'ranged_spell_attack',
+                           lambda self, battle=None, props=None,
+                           advantage=False, disadvantage=False:
+                           DieRoll.roll('30')):
+        results = spell.resolve(warlock, battle, fake_action, battle_map)
+    wrapper = Action(campaign, warlock, 'spell')
+    wrapper.result = list(results)
+    battle.commit(wrapper)
+
+    assert first.dead()
+    # Beam 2 lost its target to beam 1 and re-aimed at the ogre; beam 3 was
+    # already aimed at it, so the ogre took two beams' worth of damage.
+    assert second.hp() < before
+    retargets = [e for e in events if e.get('event') == 'spell_ray_retarget']
+    assert len(retargets) == 1, retargets
+    assert retargets[0].get('from_target_name') == 'first'
+    assert retargets[0].get('target') is second
+
+
+def test_eldritch_blast_no_retarget_when_everyone_stands(campaign, warlock):
+    """The companion guard: with no corpse around, beams keep their chosen
+    targets and emit no retarget event."""
+    from unittest import mock
+    from natural20.action import Action
+    from natural20.spell.eldritch_blast_spell import EldritchBlastSpell
+
+    events = []
+    original = campaign.event_manager.received_event
+    campaign.event_manager.received_event = lambda event: (events.append(event), original(event))[1]
+
+    battle_map, battle, (first, second) = _eb_battle(
+        campaign, warlock, [('goblin', 'first', 4), ('ogre', 'second', 6)])
+    # Keep both alive so the "everyone stands" premise holds across three beams.
+    first.attributes['hp'] = 100
+    second.attributes['hp'] = 100
+    props = campaign.load_spell('eldritch_blast')
+    spell = EldritchBlastSpell(campaign, warlock, 'EldritchBlastSpell', props)
+    fake_action = SimpleNamespace(target=[first, second, first], push_choice_ft=None)
+    with mock.patch.object(type(warlock), 'ranged_spell_attack',
+                           lambda self, battle=None, props=None,
+                           advantage=False, disadvantage=False:
+                           DieRoll.roll('30')):
+        results = spell.resolve(warlock, battle, fake_action, battle_map)
+    wrapper = Action(campaign, warlock, 'spell')
+    wrapper.result = list(results)
+    battle.commit(wrapper)
+
+    assert not first.dead() and not second.dead()
+    assert not [e for e in events if e.get('event') == 'spell_ray_retarget']
+    beams = [r for r in results if r.get('beam')]
+    assert [r.get('target') for r in beams] == [first, second, first]
+
+
+def test_eldritch_blast_push_choice_menu(campaign, warlock):
+    """Issue #34 Q4: with Repelling Blast the cast opens with a push menu
+    (full / half / none) before the targets, and the choice rides along."""
+    built = SpellAction.build(campaign, warlock)['next'](['eldritch_blast', 0])
+    param = built['param'][0]
+    assert param['type'] == 'select_choice'
+    assert param['ai_first_only'] is True
+    assert param['choices'] == [['Push 10 ft', 10], ['Push 5 ft', 5], ['No push', 0]]
+
+    # The chosen value lands on the action (0 means "no push", not "unset").
+    action = built['next'](0)['next']('goblin-target-placeholder')
+    assert action.push_choice_ft == 0
+    action = built['next'](5)['next']('goblin-target-placeholder')
+    assert action.push_choice_ft == 5
+
+
+def test_eldritch_blast_push_choice_resolves(campaign, warlock):
+    """choice=0 emits no push item; choice=5 shoves 5 ft; the full choice
+    shoves the invocation's whole 10 ft."""
+    from unittest import mock
+    from natural20.spell.eldritch_blast_spell import EldritchBlastSpell
+
+    battle_map, battle, (goblin,) = _eb_battle(campaign, warlock, [('goblin', 'g', 4)])
+    # The goblin survives all three casts (1d10+CHAgain per beam vs 7 HP).
+    goblin.attributes['hp'] = 100
+    props = campaign.load_spell('eldritch_blast')
+    spell = EldritchBlastSpell(campaign, warlock, 'EldritchBlastSpell', props)
+
+    def cast(choice):
+        action = SpellAction.build(campaign, warlock)['next'](['eldritch_blast', 0])
+        action = action['next'](choice)['next'](goblin)
+        with mock.patch.object(type(warlock), 'ranged_spell_attack',
+                               lambda self, battle=None, props=None,
+                               advantage=False, disadvantage=False:
+                               DieRoll.roll('30')):
+            action.resolve(campaign, battle_map, {'battle': battle})
+        battle.commit(action)
+        return action
+
+    # The level-11 warlock fires 3 beams; every hit beam carries its own push.
+    # No push: the goblin keeps its square.
+    pos_before = list(battle_map.position_of(goblin))
+    action = cast(0)
+    pushes = [r for r in action.result if r.get('type') == 'cantrip_push']
+    assert not pushes
+    assert list(battle_map.position_of(goblin)) == pos_before
+
+    # Half push: each of the 3 beams shoves the goblin 5 ft (1 square) east,
+    # away from the warlock standing to its west.
+    pos_before = list(battle_map.position_of(goblin))
+    action = cast(5)
+    pushes = [r for r in action.result if r.get('type') == 'cantrip_push']
+    assert len(pushes) == 3
+    assert all(p['distance'] == 5 for p in pushes)
+    assert list(battle_map.position_of(goblin)) == [pos_before[0] + 3, pos_before[1]]
+
+    # Full push: each beam shoves the full 10 ft (2 squares).
+    pos_before = list(battle_map.position_of(goblin))
+    action = cast(10)
+    pushes = [r for r in action.result if r.get('type') == 'cantrip_push']
+    assert len(pushes) == 3
+    assert all(p['distance'] == 10 for p in pushes)
+    assert list(battle_map.position_of(goblin)) == [pos_before[0] + 6, pos_before[1]]
+
+
+def test_eldritch_blast_autobuild_takes_full_push(campaign, warlock):
+    """``ai_first_only``: AI builds take the first (full-distance) push
+    instead of multiplying targets by every push choice."""
+    battle_map, battle, (goblin,) = _eb_battle(campaign, warlock, [('goblin', 'g', 4)])
+    built = autobuild(campaign, SpellAction, warlock, battle, map=battle_map,
+                      match={'select_spell': 'eldritch_blast', 'select_target': goblin})
+    built = [b for b in built or [] if b]
+    assert built
+    for action in built:
+        assert action.push_choice_ft == 10
 
 
 def test_dragonlance_hoopak_alternate_mode_needs_ammo():

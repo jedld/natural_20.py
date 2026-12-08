@@ -387,7 +387,24 @@ def _run_battle(battle, max_rounds):
             _take_actions(battle, current, trace)
             seen = len(battle.battle_log)
         elif current.incapacitated() and not current.dead():
-            pass
+            # Mirrors Battle.while_active: refresh the turn resources (a 2024
+            # stunned creature keeps its Speed), zero the action budgets the
+            # condition removes, and emit the turn_skipped hook.
+            current.reset_turn(battle)
+            _incap_state = battle.entity_state_for(current)
+            if _incap_state is not None:
+                _incap_state['action'] = 0
+                _incap_state['bonus_action'] = 0
+                _incap_state['reaction'] = 0
+                _incap_state['reaction_spell'] = 0
+            battle.event_manager.received_event({
+                'event': 'turn_skipped',
+                'target': current,
+                'reason': 'incapacitated',
+                'statuses': list(current.statuses),
+            })
+            _take_actions(battle, current, trace)
+            seen = len(battle.battle_log)
         try:
             current.resolve_trigger('end_of_turn')
         except Exception:
@@ -407,7 +424,10 @@ def _take_actions(battle, entity, trace):
     cycles = 0
     while cycles < MAX_ACTION_CYCLES:
         cycles += 1
-        if entity.unconscious() or entity.dead() or entity.incapacitated():
+        # Mid-turn disablement stops the cycle; the first cycle always runs so
+        # an incapacitated-but-mobile creature (a 2024 stunned walker, issue
+        # #34 Q5) still gets its one move before the loop breaks.
+        if cycles > 1 and (entity.unconscious() or entity.dead() or entity.incapacitated()):
             break
         try:
             action = battle.move_for(entity)

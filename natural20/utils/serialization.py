@@ -262,10 +262,10 @@ def relink_persistent_zones(session, maps=None, battle=None):
         in_battle = battle is not None and (anchor is None or anchor in battle.entities)
         if in_battle:
             zone.battle = battle
-            battle.register_zone(zone)
+            battle.register_zone(zone, notify=False)
         else:
             zone.battle = None
-            register_environment_zone(zone)
+            register_environment_zone(zone, notify=False)
 
 
 def relink_spell_entities(session, maps=None, battle=None):

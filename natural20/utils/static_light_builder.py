@@ -55,6 +55,28 @@ class StaticLightBuilder:
         self._darkness_sources = None
         self._gas_tiles = None
         self._tiny_huts = None
+        self._has_live_emitters = False
+        # Per-(x, y) light memo (see light_at): every input it caches —
+        # emitter positions/radii, darkness sources, gas, tiny huts — is
+        # rebuilt from this scan, so a map mutation drops the memo too.
+        self._light_memo = {}
+
+    def _live_emitter_signature(self):
+        """Cheap signature of 'live' emitters (fireplaces can be lit in place
+        without a map mutation) so the light_at memo can never go stale."""
+        if not getattr(self, '_has_live_emitters', False):
+            return None
+        sig = []
+        for entry in (self._emitters or []):
+            kind, entity, _bright, _dim, _pos = entry
+            if kind != 'live':
+                continue
+            try:
+                light = entity.light_properties() or {}
+            except Exception:
+                light = {}
+            sig.append((id(entity), light.get('bright'), light.get('dim')))
+        return tuple(sig)
 
     def _build_outside_grid(self):
         map_block = self.properties.get('map', {}) or {}
@@ -181,13 +203,31 @@ class StaticLightBuilder:
                     pass
 
         self._emitters = emitters
+        self._has_live_emitters = any(kind == 'live' for kind, *_rest in emitters)
         self._darkness_sources = darkness_sources
         self._gas_tiles = gas_tiles
         self._tiny_huts = tiny_huts
 
     def light_at(self, pos_x, pos_y):
-        self._ensure_dynamic_sources()
+        """Total dynamic-emitter light at a square.
 
+        Memoized across renders (every input is map state rebuilt by
+        ``_ensure_dynamic_sources``; the memo is dropped with
+        ``invalidate_dynamic_cache`` on any map mutation). Fireplaces are
+        'live' emitters that can change without a map mutation, so their
+        current radii join the memo key. This is the dominant per-tile cost
+        of a POV render (a raycast per in-reach emitter per square).
+        """
+        self._ensure_dynamic_sources()
+        memo_key = (pos_x, pos_y, self._live_emitter_signature())
+        cached = self._light_memo.get(memo_key)
+        if cached is not None:
+            return cached
+        value = self._compute_light_at(pos_x, pos_y)
+        self._light_memo[memo_key] = value
+        return value
+
+    def _compute_light_at(self, pos_x, pos_y):
         intensity = 0.0
         feet_per_grid = self.map.feet_per_grid
         light_in_sight = self.map.light_in_sight

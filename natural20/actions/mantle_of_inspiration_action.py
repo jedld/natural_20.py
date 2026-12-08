@@ -1,12 +1,21 @@
-"""Mantle of Inspiration — College of Glamour 3rd level (PHB 2024 / DMG).
+"""Mantle of Inspiration — College of Glamour feature (PHB 2024 / UA text).
 
-As a bonus action, expend one use of Bardic Inspiration and choose up to
-your Charisma modifier (minimum one) creatures you can see within 60 feet
-of yourself. Each target temporarily gains hit points equal to twice your
-Bardic Inspiration die (rolled once for all targets).
+As a bonus action, expend one use of Bardic Inspiration and roll the die.
+Choose up to your Charisma modifier (or ``opts['max_targets']``) creatures
+you can see within 60 feet of yourself. Each target temporarily gains hit
+points equal to twice the number rolled (rolled once for all targets) and
+— when in combat — gets a *reaction step window*
+(see natural20/utils/reaction_steps.py): it may then use its reaction to
+move up to its speed without provoking opportunity attacks, immediately
+and out of its own turn. Each target answers through its own controller
+(whatever player or AI owns it): AI controllers decide on the spot; human
+players get a VTT prompt that briefly enables the move flow and waits for
+them to confirm a finished step or pass.
 
-RAW also lets you teleport each target up to 15 feet; not modelled here
-(documented simplification — see user_levels/dnd_pvp/IMPORT_NOTES.md).
+RAW (PHB 2024 print) also lets you teleport each target up to 15 feet;
+not modelled here (documented simplification — see
+user_levels/dnd_pvp/IMPORT_NOTES.md). The reaction-move wording follows
+the Unearthed Arcana "Subclasses Revealed" College of Glamour text.
 """
 
 from __future__ import annotations
@@ -16,6 +25,7 @@ from natural20.die_roll import DieRoll
 from natural20.utils.class_feature_registry import register_class_feature
 
 RANGE_FEET = 60
+STEP_KIND = 'mantle_step'
 
 
 class MantleOfInspirationAction(Action):
@@ -60,7 +70,14 @@ class MantleOfInspirationAction(Action):
                 action.targets = [targets]
             return action
 
-        cha_mod = max(1, int(self.source.ability_mod('charisma') or 0))
+        override = (self.opts or {}).get('max_targets')
+        if override is not None:
+            try:
+                cha_mod = max(1, int(override))
+            except (TypeError, ValueError):
+                cha_mod = max(1, int(self.source.ability_mod('charisma') or 0))
+        else:
+            cha_mod = max(1, int(self.source.ability_mod('charisma') or 0))
         return {
             'param': [
                 {
@@ -87,7 +104,40 @@ class MantleOfInspirationAction(Action):
             'temp_hp_roll': roll,
             'action_cost': 'bonus_action',
             'battle': battle,
+            'stepped_uids': [],
         }]
+        # Reaction step: each target answers through its OWN controller
+        # (which may belong to another player or AI), exactly like the
+        # fixed-action reaction windows (Counterspell, opportunity attacks).
+        # AI controllers answer synchronously; a human-controlled target
+        # raises AsyncReactionHandler — the webapp pauses the loop, shows
+        # the VTT prompt with a briefly-enabled move flow, and waits until
+        # the player confirms a finished step or passes. The chosen step
+        # rides this same commit and is paid / closed out by
+        # MoveAction.apply (reaction_move).
+        from natural20.utils import reaction_steps
+        stepped = []
+        if battle is not None:
+            for creature in list(self.targets):
+                if creature is None:
+                    continue
+                move = reaction_steps.offer_step_window(
+                    battle, self, creature,
+                    creature.speed() if hasattr(creature, 'speed') else 0,
+                    STEP_KIND, source=source,
+                )
+                if move is None:
+                    continue
+                move.resolve(session, battle.map_for(creature), {'battle': battle})
+                items = list(move.result or [])
+                if not items:
+                    continue
+                for item in items:
+                    self.result.append(item)
+                uid = getattr(creature, 'entity_uid', None)
+                if uid is not None:
+                    stepped.append(str(uid))
+        self.result[0]['stepped_uids'] = stepped
         return self
 
     @staticmethod
@@ -104,12 +154,17 @@ class MantleOfInspirationAction(Action):
             creature.grant_temp_hp(amount, source=source)
             if session is not None:
                 session.event_manager.received_event({
-                    'event': 'spell_heal',
+                    'event': 'mantle_of_inspiration_target',
                     'source': source,
                     'target': creature,
                     'value': amount,
-                    'spell': {'name': 'Mantle of Inspiration', 'level': 0},
+                    'heal_roll': item.get('temp_hp_roll'),
                 })
+            # Reaction step windows are opened and answered during
+            # resolve (reaction_steps.offer_step_window): AI targets step
+            # or pass synchronously, human targets through the VTT
+            # reaction prompt. A window a controller could not be asked
+            # about stays open until the creature's next turn.
         if hasattr(source, 'consume_bardic_inspiration'):
             source.consume_bardic_inspiration(1)
         if battle is not None and item.get('action_cost'):

@@ -390,9 +390,10 @@ class GenericController(Controller):
     def move_for(self, entity: Entity, battle) -> Optional[Action]:
         if self.explain:
             self.last_explanation = None
-        # Incapacitated creatures can't move either.
-        if getattr(entity, 'incapacitated', lambda: False)():
-            return None
+        # Incapacitated creatures keep moving in 2024 (SRD 5.2.1 Stunned has
+        # no Speed clause, issue #34 Q5); the zero-speed statuses (paralyzed,
+        # unconscious, petrified, asleep, restrained) come out with a 0
+        # movement budget through available_movement instead.
         from natural20.utils.escape_plan import escape_action, escape_pending
         if escape_pending(entity):
             return None

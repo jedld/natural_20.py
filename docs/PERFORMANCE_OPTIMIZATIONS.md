@@ -152,6 +152,26 @@ object scans during a full render (bounds well below the naive `tiles x emitters
 
 ---
 
+## 7. Movement Preview Request and Snapshot Work
+
+**Files:** [`n20-webapp/webapp/static/engine.js`](../n20-webapp/webapp/static/engine.js),
+[`natural20/ai/pathfinding_cost_map.py`](../natural20/ai/pathfinding_cost_map.py),
+[`natural20/web/json_renderer.py`](../natural20/web/json_renderer.py)
+
+The movement hover handler could issue several identical `/path/cost_map` requests
+while the first snapshot was still being built. The browser now coalesces requests
+for the same source square and ignores stale responses after movement state changes.
+The server-side snapshot builder also skips path-edge work for static wall cells,
+and renderer object lookups are memoized for the duration of a render so terrain and
+door checks do not rescan the same tile.
+
+The `304` image responses in the development log are successful browser cache
+validations, not performance failures. Continue monitoring `snapshot_ms` and
+`json_render_ms` after this change; the first cost-map build and a post-action
+render can still be expensive when the render epoch changes.
+
+---
+
 ## Monitoring and Verification
 
 To verify these optimizations:

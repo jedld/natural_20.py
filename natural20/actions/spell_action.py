@@ -58,6 +58,10 @@ class SpellAction(Action):
         self.free_cast_pool = None
         # Player opt to pay a spell slot and save the free (feature) use.
         self.use_slot = False
+        # Multi-step build choices carried from ``build_map``'s ``next``
+        # handlers to ``resolve`` (e.g. Eldritch Blast's Repelling Blast
+        # push distance; None = the feature's default).
+        self.push_choice_ft = None
 
     def __str__(self):
         name = "SpellAction: unknown"
@@ -412,6 +416,7 @@ class SpellAction(Action):
         spell_action.skip_consume_at_resolve = getattr(self, 'skip_consume_at_resolve', False)
         spell_action.spell_rider = getattr(self, 'spell_rider', None)
         spell_action.summon_variant = getattr(self, 'summon_variant', None)
+        spell_action.push_choice_ft = getattr(self, 'push_choice_ft', None)
         if hasattr(self, 'using'):
             spell_action.using = self.using
         if self.spell_action:

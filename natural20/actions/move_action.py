@@ -92,6 +92,11 @@ class MoveAction(Action):
         # the cost is paid from the legendary action pool, not movement.
         self.legendary_cost = 1
         self.ignore_opportunity_attacks = False
+        # Reaction step (Mantle of Inspiration and friends, see
+        # natural20/utils/reaction_steps.py): the budget is the creature's
+        # full speed (not the movement left on its own turn) and the cost is
+        # its reaction instead of its movement.
+        self.reaction_move = False
         # Hover altitude (flying creatures): absolute altitude in feet above
         # the destination square's floor to hover at when the move ends.
         # The vertical leg costs 1 foot of movement per foot up/down and is
@@ -110,6 +115,7 @@ class MoveAction(Action):
         hash['legendary_action'] = self.legendary_action
         hash['legendary_cost'] = self.legendary_cost
         hash['ignore_opportunity_attacks'] = self.ignore_opportunity_attacks
+        hash['reaction_move'] = self.reaction_move
         hash['target_altitude_ft'] = self.target_altitude_ft
         return hash
     
@@ -125,6 +131,7 @@ class MoveAction(Action):
         action.legendary_action = hash.get('legendary_action', False)
         action.legendary_cost = hash.get('legendary_cost', 1)
         action.ignore_opportunity_attacks = hash.get('ignore_opportunity_attacks', False)
+        action.reaction_move = hash.get('reaction_move', False)
         action.target_altitude_ft = hash.get('target_altitude_ft')
         return action
 
@@ -144,6 +151,7 @@ class MoveAction(Action):
         action.legendary_action = self.legendary_action
         action.legendary_cost = self.legendary_cost
         action.ignore_opportunity_attacks = self.ignore_opportunity_attacks
+        action.reaction_move = self.reaction_move
         action.target_altitude_ft = self.target_altitude_ft
         return action
 
@@ -231,6 +239,10 @@ class MoveAction(Action):
                 # Cap at the map size so we still bound the loop.
                 mx, my = map.size
                 movement_budget = (mx + my) * 4
+        elif getattr(self, 'reaction_move', False):
+            # Reaction step: a fresh full-speed budget, independent of the
+            # movement this creature already spent on its own turn.
+            movement_budget = (self.source.speed() // 5)
         elif self.legendary_action:
             movement_budget = (self.source.speed() // 5)
         elif self.as_dash:
@@ -285,18 +297,22 @@ class MoveAction(Action):
         actual_moves = self.check_movement_acrobatics(actual_moves, movement.acrobatics_check_locations, battle)
 
         if self.source.incapacitated():
-            # Dead, unconscious, stunned, paralyzed, petrified or asleep: no
-            # movement. This matters when an interrupted move is re-run
+            # Dead, unconscious, stunned, paralyzed, petrified or asleep.
+            # SRD 5.2.1: only Paralyzed / Petrified / Unconscious / Restrained
+            # set "Speed 0"; Stunned and the generic Incapacitated condition
+            # carry no Speed clause (issue #34 Q5), so a 2024 stunned creature
+            # still walks. This matters when an interrupted move is re-run
             # after a deferred reaction — the opportunity attack may have
             # killed or disabled the mover in the meantime (unconscious()
             # is False for the dead). Grappled and restrained movers are
             # handled through the zero movement budget instead: they are
             # not incapacitated, and a grappler may still drag its catch.
-            if battle is not None:
-                _state = battle.entity_state_for(self.source)
-                if _state is not None:
-                    _state['movement'] = 0
-            return self
+            if self.source.speed() <= 0:
+                if battle is not None:
+                    _state = battle.entity_state_for(self.source)
+                    if _state is not None:
+                        _state['movement'] = 0
+                return self
 
         # cutoff = False
         move_segments = []
@@ -397,6 +413,7 @@ class MoveAction(Action):
                 'as_dash': self.as_dash,
                 'as_bonus_action': self.as_bonus_action,
                 'as_legendary_action': bool(self.legendary_action),
+                'as_reaction_move': bool(getattr(self, 'reaction_move', False)),
                 'legendary_cost': self.legendary_cost if (self.legendary_action and index == 0) else 0,
                 'type': 'move',
                 'path': movement.movement,
@@ -659,7 +676,15 @@ class MoveAction(Action):
                             battle=battle, session=session,
                         )
 
-                    if item.get('as_legendary_action'):
+                    if item.get('as_reaction_move'):
+                        # Reaction step (Mantle of Inspiration and friends):
+                        # pay the creature's reaction, leave its own-turn
+                        # movement untouched, and close the step window.
+                        if battle is not None:
+                            battle.consume(item['source'], 'reaction')
+                            from natural20.utils.reaction_steps import clear_step_window
+                            clear_step_window(battle, item['source'])
+                    elif item.get('as_legendary_action'):
                         if battle and item.get('legendary_cost'):
                             battle.consume(item['source'], 'legendary_actions', item['legendary_cost'])
                     elif item['as_dash'] and item['as_bonus_action']:

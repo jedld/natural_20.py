@@ -93,12 +93,26 @@ def build_pathfinding_snapshot(
 
     for y in range(h):
         for x in range(w):
+            is_wall = bool(battle_map.base_map[x][y] == '#')
+            if is_wall:
+                # A wall can neither be entered nor used as an origin. Avoid
+                # the object, hazard, and edge checks for this tile; adjacent
+                # tiles still evaluate their edges against the wall normally.
+                difficult.append(False)
+                hazard.append(False)
+                door.append(False)
+                blocked.append(True)
+                elevation.append(0.0)
+                ramp.append(False)
+                pass_normal.append(0)
+                pass_squeeze.append(0)
+                continue
+
             difficult.append(bool(battle_map.difficult_terrain(entity, x, y, battle)))
             hazard.append(bool(pc._is_avoidable_hazard(x, y)))
             is_door = bool(pc._is_door_tile(x, y))
             door.append(is_door)
             # Block tiles occupied by opposing combatants (and static walls)
-            is_wall = bool(battle_map.base_map[x][y] == '#')
             is_opposing = (x, y) in opposing_positions
             blocked.append(is_wall or is_opposing)
 

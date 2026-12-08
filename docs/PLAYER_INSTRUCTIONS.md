@@ -20,6 +20,15 @@ live for that entity. Without one, nothing renders and the API answers
     (attacks, spells, items, shove/grapple, interactions, move leaves;
     `_move_leaves` has an out-of-combat branch that offers plain legal
     destinations when there is no battle);
+  - **approach leaves** (`_approach_leaves`): the strategic move scan only
+    reasons about foes, so instructions like "move to the nearest chest"
+    or "go to the door" get dedicated leaves that walk toward interactable
+    map objects (any object with `available_interactions`, gated by
+    `can_see` / proximity) and toward creatures on the map, addressed as
+    `move toward <label> at (x, y) (N ft away)`. They are yielded **first**
+    (the per-type `MAX_JEV_OPTIONS` cap would otherwise drop them behind
+    the generic destination filler), capped at `MAX_JEV_LEAVES // 8`,
+    closest targets first, pathfinding via `PathCompute` in combat;
   - the state block is the normal JEV state block plus
     `The player instructed you (their human): ...`, an
     `already done for this instruction:` history, and a task line that
@@ -67,7 +76,9 @@ live for that entity. Without one, nothing renders and the API answers
   - `POST /instruction/stop` `{id?}` → cancel.
   - Responses: `{status: 'step', step{label}, steps, remaining}`,
     `{status: 'done', reason}`, `{status: 'end_turn', ...}` (the route
-    then runs the normal end-turn path), or an error with a message.
+    then runs the normal end-turn path),
+    `{status: 'waiting_for_reaction', reason}` (the step opened an async
+    reaction window — see below), or an error with a message.
 - Turn gating (mirrors the action bar):
   - out of combat — any time;
   - in combat — only the creature's own turn or its legendary-action
@@ -77,10 +88,42 @@ live for that entity. Without one, nothing renders and the API answers
     action bar).
 - Action bar: `action_bar.py` adds the `instruction_available` context
   flag (never for map objects, dead or incapacitated creatures);
-  `_action_tabs.html` renders an **Instruct** button next to End Turn.
+  `_action_tabs.html` renders an **Instruct** pill in the action bar's tab
+  row (beside Common / All / Spells), so it stays visible on every tab and is
+  never hidden below a full combat action list in the collapsed bar.
 - UI: `openInstructionModal` in `static/engine.js` — textarea + Run, a
-  live step list fed by socket refreshes, Stop/Close that POST
-  `/instruction/stop`. Steps auto-continue while the status is `step`.
+  live step list, Stop/Close that POST `/instruction/stop`. Steps
+  auto-continue while the status is `step`.
+  - **Executing out of the way:** once the run is accepted (first `step`
+    response), the modal closes itself and the run *detaches*: the action
+    bar is hidden via the `action-bar-suppressed` class on
+    `#centerActionBar` (CSS `display:none !important`, so `refreshTurn`
+    re-renders cannot bring it back mid-run), the viewport focuses the
+    acting entity (`centerOnEntityId`), and each step surfaces as a
+    bottom-center toast (`showBottomToast` → `#bottomToaster`, shared
+    with the 3D client through `styles.css`). The "Instruction: …" toast
+    carries a Stop link. Every step also calls `scheduleRefreshMap()` so
+    map state (tokens, tiles, HP) repaints immediately alongside the
+    socket `refresh_map` events `commit_and_update` already emits.
+    On finish / end_turn / waiting_for_reaction / error the suppression
+    is lifted, the final reason (or error) shows as a toast and
+    `refreshTurn` runs.
+  - 3D mirror: `client-3d/src/ui/instructionPanel.js` (same detached
+    flow; `main.js` passes `onStep`/`onStarted` toasts +
+    `scene.focusEntity`), and `describeInstructionResponse` normalizes
+    the shared response contract.
+
+### Async reaction windows during an instruction step
+
+An instruction attack can open an async reaction window (Sneak Attack /
+on-hit class riders via `on_attack_hit`, an opportunity attack from a
+move, Counterspell...). `commit_and_update` raises
+`natural20.action.AsyncReactionHandler`; `_run_instruction_step` catches
+it and parks the prompt exactly like the `/action` route does
+(`set_waiting_for_reaction_input` + the socket `reaction` message), so
+the VTT reaction modal opens for the player instead of the raw handler
+repr surfacing as a 500 "Could not perform the step: …". The
+instruction run is cleared (its status becomes `waiting_for_reaction`).
 
 ### Error surfacing (no silent stalls)
 
@@ -103,6 +146,30 @@ the same handler to jQuery's error path:
   try/except so unexpected engine errors also return
   `{status:'error', message}` with a 500 rather than an HTML traceback
   page.
+
+### The real "stuck at Starting..." root cause (`natural20/concurrency.py`)
+
+A movement instruction stalling with **no response at all** (curl hangs,
+server CPU idle) was a `run_blocking` deadlock, not a UI problem:
+
+- `JevActionPlanner._decide` runs the JEV HTTP call through
+  `natural20.concurrency.run_blocking`.
+- `run_blocking` used eventlet's `tpool.execute` whenever eventlet was
+  merely *importable*. The dev server runs Socket.IO in **threading**
+  mode (`socketio_async_mode()` returns `threading` without gunicorn;
+  no monkey patching), so each request executes in a plain OS thread.
+  `tpool.execute` from such a thread creates a nested hub whose greenlet
+  switch targets another thread — the call hangs **forever**
+  (`greenlet.error: Cannot switch to a different thread` fires
+  harmlessly on the other hub).
+- Fix: the tpool path is gated on `eventlet.patcher.is_monkey_patched
+  ("socket")` (eventlet's real async runtime, e.g. gunicorn-eventlet
+  production); otherwise the work runs on the `ThreadPoolExecutor`. A
+  `threading.local` busy-marker makes **nested** `run_blocking` calls run
+  inline so a pool worker can never queue behind itself.
+- Every `run_blocking` caller benefits (JEV battle decisions in
+  `llm_controller`, `llm_handler.send_message`, instruction steps).
+  Tests: `tests/test_concurrency.py` (plain-thread + nested regression).
 
 ## Ready (Hold) is System One too
 
@@ -129,7 +196,17 @@ exposes `decide_action`.
 
 - `tests/test_instruction_follow.py` — leaf pick, stop/end-turn/ready
   sentinels, history in state, out-of-combat moves, ready parse call
-  budget, provider gating.
+  budget, provider gating, and approach leaves (`TestApproachMovementLeaves`:
+  "move to the nearest chest" yields a `move toward` leaf and a committed
+  `MoveAction` both in and out of combat).
+- `tests/test_concurrency.py` — `run_blocking` disable env, plain-OS-thread
+  regression (threading-mode dev server must not hang on `tpool.execute`),
+  and nested `run_blocking` running inline (no bounded-pool deadlock).
 - `n20-webapp/tests/webapp/test_instruction_follow.py` — Ready parsing
   prefers System One (and never calls the generative provider),
-  fallback path intact, `/instruction` route wiring (400 / 404 / 503).
+  fallback path intact, `/instruction` route wiring (400 / 404 / 503),
+  JSON error payloads, and parking an `AsyncReactionHandler` from a step
+  (reaction socket emit instead of a 500).
+- `n20-webapp/client-3d/src/ui/instructionPanel.test.js` — the shared
+  response contract (`describeInstructionResponse`), including
+  `waiting_for_reaction`.

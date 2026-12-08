@@ -103,7 +103,7 @@ This conforms with DnD 5e where movement is measured in feet (5 ft = 1 grid squa
 | `auth_utils.py` | `logged_in`, `roles_for_username`, `user_role` |
 | `template_globals.py` | Jinja globals/filters (`t`, `describe_terrain`, `process_action_hash`, …) |
 | `action_utils.py` | Action class resolution (falls back to `class_feature_registry.action_class_named`, so registry-only actions such as `SacredWeaponAction` or `AttackOptionAction` need no extra mapping), battle action helpers |
-| `effects.py` | Effect caches, `register_effect_listeners()` (battle-end narration, control override), `register_battle_end_hook_handlers()` (campaign hooks + combat recap + NPC kill reactions) |
+| `effects.py` | Effect caches, `register_effect_listeners()` (battle-end narration, control override, turn-skipped, reaction-step window relay, coalesced `zone_changed` → `refresh_map`), `register_battle_end_hook_handlers()` (campaign hooks + combat recap + NPC kill reactions) |
 | `special_effects.py` | Client effect payload filtering |
 | `journal_utils.py` | `_record_narration_for_pcs` (shared by effects and battle) |
 | `character_builder_utils.py` | Character builder/import helpers |
@@ -396,6 +396,116 @@ forever. Note `battle.round` starts at 0 (first lap) and only increments on
 initiative wrap; `top_of_the_round` fires on wrap with the incremented value,
 so the human round number is `battle.round + 1`.
 
+### Turn order round indicator
+
+`GET /turn_order` re-renders `templates/battle.html`, whose first element is a
+stylized **Round N** badge (`#battle-turn-order .round-indicator` in
+`styles.css`: dark banner, gold d20 icon and pill, matching the top-of-round
+gold accents). It follows the D&D 5e convention — the engine's 0-based
+`battle.round` is shown as `round + 1` — and is rendered for **all roles**
+(DM and players). The template prefers the `battle_round` context var passed
+by `blueprints/battle.py::get_turn_order` and falls back to `battle.round` for
+the initial server-side include from `index.html` (which passes no
+`battle_round`). Clients refresh it with the existing debounced
+`refreshTurnOrder` (`static/engine.js`), so the badge advances on every
+initiative wrap. Tests: `tests/webapp/test_round_indicator.py`.
+
+The current turn's row is a "champion's banner" (`styles.css`
+`.turn-order-item.active`): deep crimson brocade gradient, faint gold d20
+SVG watermark, gold left trim + token glow ring, warm-white bold label. The
+top-of-round pale glow rule is scoped `:not(.active)` so the banner survives
+the first initiative slot (the gold border pulse still marks it).
+
+**Minimize (all roles)** — `static/turn_order_minimize.js` (loaded from
+`index.html` after `minimap.js`): the header's `#turn-order-minimize` button
+collapses `#battle-turn-order` to just its header bar
+(`.minimized` → the DM controls bar and `#turn-order` hide, height goes to
+auto with a `static` header; `resize: none` while collapsed) so the panel
+stops covering the battlefield. The preference persists in localStorage
+(`n20.turnOrder.minimized`) and is restored at load; a single delegated
+document capture listener survives re-renders and double script loads
+(`window.__n20TurnOrderMinBound` guard; the `#turn-order` fragment refresh
+never touches the header). Header dragging already ignores button clicks.
+Tests: `static/turn_order_minimize.test.js`.
+
+### Measure tool (2D, all users)
+
+`static/measure_tool.js` (loaded from `index.html` next to `minimap.js`;
+styles in `static/measure_tool.css`) is a standalone client-only module, no
+server round-trips. The **View** section of the main VTT menu (`#menu`)
+carries a "Measure" item (`#measure-toggle`, all roles); the module binds to
+it and only falls back to a `#map-chrome-left` dock button on pages without
+that item. The panel docks in `#map-chrome-left` and offers **Line / Sphere
+/ Cone / Cube** plus a 5–60 ft size. Click a
+square/token/object to set the start (clicks skip modifier keys so POV/focus
+still work), click again to finish; hover gives a live preview, Esc clears.
+Input is grabbed with **capture-phase** document listeners (the engine's
+`.tiles-container` handlers stop propagation, so a bubbled delegate never
+fires); while the tool is on the click is consumed, so no action popover or
+move drag starts. Measure mode is **exclusive**: `mousedown`/`mouseover`
+inside the tile grid are also stopped at the capture phase, existing hover
+"Move here" chips are stripped on activation, and the engine itself no-ops
+`renderMoveQuickAction`, the `.move-quick-action` click handler and the tile
+`mouseover` hover-preview while `body.measure-mode` is set (belt and
+braces, in case the ruler listeners ever fail to load). The mode is visually loud while on: a gold
+`#measure-mode-banner` chip (drops under the turn bar in combat via
+`body.measure-in-combat`), a dashed gold viewport frame
+(`body.measure-mode::after`), hidden hover chips
+(`body.measure-mode .move-quick-action-layer`), a crosshair cursor over
+tiles, and the active menu item. `measure_tool.js` logs
+`[measure_tool] capture-phase build loaded` at init — **if the console
+never shows that line, the browser is running a stale cached copy of the
+script**. Asset freshness chain: static files carry a 24 h max-age
+(`N20_STATIC_MAX_AGE`), every `asset_url()` gets a `?v=` token (per-file
+manifest version / mtime), and `app.py` sets `TEMPLATES_AUTO_RELOAD` so a
+rebuilt bundle shows up in rendered pages without a server restart — a
+cached template pinned to old `?v=` URLs is what previously made JS fixes
+appear to "do nothing". The panel also shows a live gold status line
+("Start (3,4) — now click the END point") so a registered click is visible
+even when the overlay canvas itself fails; the rAF draw loop is
+exception-guarded and logs `[measure_tool] draw failed` once.
+**Gotcha (`utilsApi()`):** `utils.js` declares `const Utils = {...}` at top
+level — a global *lexical* binding, not a `window` property (`window.Utils`
+is `undefined` in the browser). Anything that reads `window.Utils`/
+`root.Utils` silently sees nothing; `measure_tool.js` resolves the bare
+`Utils` identifier first via `utilsApi()`. Reading only `window.Utils` made
+`gridOrigin()` return null and the whole overlay stay invisible while
+clicks/status lines worked.)
+Measuring works click-then-click **and** press-drag-release (mousedown sets
+the start, the rAF loop previews live, mouseup finishes; the synthetic click
+is swallowed). Every shape renders live during the whole process: a ghost
+footprint (sphere/cone/cube aimed along the pointer direction) follows the
+cursor before any anchor, and once anchored the ruler paints the line /
+circle / cone / square continuously while you move. Realtime numeric
+readouts accompany each frame: line → **length in ft** (+ squares and
+compass direction); sphere → **radius and diameter**; cone → **length and
+mouth width** (+ facing); cube → **side in ft** (n×n squares + facing). The
+readouts appear as a multi-line canvas chip at the shape anchor, a
+cursor-following primary number, and a `.measure-live` line in the panel.
+Entity/object anchors are read from the DOM (`.entity[data-token-squares]`,
+`.object-container`) so multi-square tokens measure footprint-to-footprint.
+Everything draws on a dedicated fixed `#measure-canvas`
+(`Utils._getMovementGridOrigin` coordinate math, redrawn every rAF while
+active, so pan/zoom and tile refreshes cost nothing to hook into). The grid
+math deliberately mirrors `natural20/map.py` (`Map.distance` Chebyshev,
+`squares_in_radius`, `squares_in_cone` with the atan(0.5) half-apex,
+`squares_in_adjacent_cube` cardinal snap); tests pin it in
+`static/measure_tool.test.js`. The 3D sibling is
+`client-3d/src/scene/measure.js` — same live previews (incl. the pre-anchor
+ghost footprint) and the same multi-line readouts projected as a HUD chip
+(`.measure-chip` uses `white-space: pre-line`); see [VTT_3D.md](VTT_3D.md) →
+Controls.
+
+### POV token ring
+
+Each user's current point-of-view entity gets a discreet gold ring on its
+map token: `templates/map.html` adds `.is-pov` server-side when
+`tile.id == pov_entity.entity_uid` (every render — initial and `/update` —
+is POV-scoped, so the ring survives tile refreshes and never leaks between
+users); `styles.css` draws the band (`.entity.is-pov img.npc` box-shadow).
+The 3D client mirrors it with a gold floor band
+(`MapScene.setPovEntity`, see [VTT_3D.md](VTT_3D.md) → Controls).
+
 State changed outside `commit_and_update` (legendary actions and end-of-turn
 effects in `end_turn()`, regeneration and death saves in `start_turn()`) must
 bump the `/update` render epoch, or clients get cached tiles with tokens in
@@ -414,6 +524,44 @@ combatant finish its turn (mid-turn; never replays `start_turn`/`reset_turn`)
 or goes straight to `next_turn()` (end of turn), checking `battle_ends()`
 first so a reaction-window knockout can still end the fight. Tests:
 `tests/webapp/test_reaction_resume.py`.
+
+### Reaction prompt queue (multiple simultaneous prompts)
+
+Several reactions can come due at once — two defenders' opportunity attacks
+on one move, a Counterspell queued behind an attack, a Mantle of Inspiration
+step window under a pending prompt. The engine still parks **one** prompt in
+`GameManagement.waiting_for_reaction`: answering one replays the interrupted
+action, which re-raises the next pending `AsyncReactionHandler`. `POST
+/reaction`'s replay path (`blueprints/battle.py::handle_reaction`) keeps the
+**first** re-raised prompt and emits a fresh `{'type': 'reaction'}` socket
+message; when the replay opens no new window it emits `dismiss_reaction` so
+viewers drop the unanswerable modal. `GameManagement._await_reaction` uses
+the same keep-first rule.
+
+On the client, `static/engine.js::ReactionQueue` is the single owner of the
+`#reaction-modal`. Every trigger — socket `reaction` / `dismiss_reaction` /
+`reaction_step_window` / `reaction_step_end`, the answer POSTs (form submit,
+step-move, step skip), a 409 from `/end_turn`, and page load — funnels
+through one serialized `ReactionQueue.refresh()`:
+
+1. `GET /reaction` (the async prompt the game loop waits on);
+2. else `GET /reaction_step` (a passive step window; a failed/missing route
+   counts as "no step" so the modal still closes);
+3. else close the modal and sweep any stale `.modal-backdrop` /
+   body `.modal-open` (`sweepReactionBackdrop`).
+
+While prompts remain the modal **stays open and its content is swapped in
+place** — it is never hide-then-shown between prompts, because re-showing a
+Bootstrap modal mid-hide leaves an orphan backdrop over the map with no
+dialog (the "answered one reaction, lightbox stays, next prompt needs a page
+refresh" bug). A `show()` attempted during an in-flight `hide()` transition
+is deferred, and concurrent triggers coalesce into one fetch chain
+(`_running` / `_rerun`) so racing socket events and the answer POST cannot
+double-drive the modal. `ReactionQueue.close()` is the no-fetch close used
+while the step-move flow owns the map; its POST refreshes the queue again.
+Tests: `static/engine.test.js` (ReactionQueue suite) and
+`tests/webapp/test_reaction_endpoint.py` (chained prompt + dismiss
+broadcast).
 
 ### Who may end a turn (`/end_turn`)
 
@@ -437,6 +585,19 @@ The clients match: `static/engine.js::requestEndTurn` and
 `client-3d/src/main.js::requestEndTurn` keep one request in flight, disable the
 button, and re-render the turn UI from `GET /turn` / a map refresh. Tests:
 `tests/webapp/test_end_turn_authorization.py`.
+
+Every rejection answers `{"status": "error", "message": ...}` **and** logs via
+`blueprints/battle.py::_end_turn_blocked` (reason + `waiting_for_reaction` /
+`legendary_phase` / `dm_turn_hold` / `loop_running` / `transition_in_flight`),
+so a stuck campaign is diagnosable instead of a bare "POST /end_turn 409".
+The client (`requestEndTurn` → `reportEndTurnBlocked`, both top-level in
+`engine.js`) toasts the message and, on 409, re-fetches `GET /reaction` so a
+reaction modal this client missed (page reload mid-window, tile rebuild)
+reopens — a parked reaction window is the usual reason a turn can never be
+ended, since `_game_loop_task_appears_stale()` deliberately never declares a
+loop stale while `waiting_for_reaction` is set. Watch the `ajaxPost` onError
+contract: it hands the handler the parsed JSON **body** first and the raw
+jqXHR third (`(body, textStatus, jqXHR)`), not a jqXHR first.
 
 ## Hybrid controller (`hybrid` kind): build sites
 
@@ -617,6 +778,52 @@ of advancing initiative (AI/LLM controllers still auto-pick in the engine).
 - Tests: `tests/test_legendary_actions.py::TestManualLegendaryPhase`,
   `n20-webapp/tests/webapp/test_legendary_phase.py`.
 
+## Action bar presentation
+
+The 2D and 3D clients share the `/actions` and `/actions/batch` fragments.
+Standard actions and usable items show their names below their icons, matching
+the labelled spell cards; missing action, item and spell icons fall back to
+text. The action bar uses a compact responsive grid, and the Kill/Knock toggle
+occupies a normal grid cell instead of a dedicated row. Rows wrap to the
+available width while retaining the existing table cells and descriptors used
+by pinning, hotkeys and action submission. The collapsed bar scrolls when
+content exceeds its height; the 2D expand control offers more room. Keyboard
+focus is highlighted on bar controls.
+
+### Multi-occupant tiles use entity tabs
+
+When a clicked tile holds several entities (creatures and/or objects), the
+centered action bar (`engine.js::renderCenteredActionBarSections`) shows **one
+entity's action grid at a time** instead of laying the per-entity grids
+side-by-side. With two or more actionable occupants the stack gets
+`.is-tabbed` (only `.center-action-entry.is-active` is visible) and
+`buildCenterActionEntityTabs` renders a `.center-action-entity-tabs` strip
+above it: one pill per occupant, each carrying a small round **token/profile
+thumb** — the tile's own token `<img>` when present, otherwise the portrait
+dock's `img.portrait-image` for that uid (`pushOccupant` collects `thumb` on
+tile click) — plus the entity label. Clicking a tab (or **Alt+Left /
+Alt+Right**, `cycleCenterActionEntityTab`) calls the existing
+`activateCenterActionEntry`, so hotkeys, customization and the active-entry
+state keep working per entity; `syncCenterActionEntityTabs` mirrors the active
+state onto the tabs (`is-active` / `aria-selected`). Styles live in
+`styles.css` under `.center-action-entity-tab*`. Single-occupant tiles keep
+the previous untabbed layout. Tests:
+`n20-webapp/webapp/static/engine.test.js::multi-occupant action bar entity tabs`.
+
+Customize mode turns the grid into a drag-and-drop loadout surface. Users can
+reorder actions within a category and pin frequently used actions to Common;
+the arrangement is saved in the selected character's profile under
+`action_bar`, so it survives logout, restart and a different browser. A
+browser-local copy remains as a compatibility fallback for older preferences.
+The existing action-bar configuration in campaign/character properties still
+controls the default categories and tab order.
+
+The shared presentation lives in `webapp/templates/_action_button.html`,
+`_usable_item_buttons.html`, `_spell_tab.html` and `webapp/static/styles.css`.
+Category selection, character configuration and action availability are
+unchanged. Tests: `n20-webapp/tests/webapp/test_action_bar.py` and
+`tests/test_action_bar.py`.
+
 ## Concentration panel (action bar)
 
 When `/actions` renders an entity that is concentrating, the fragment carries a
@@ -688,6 +895,63 @@ grappled creature, a chain badge on each token, and the tile hover hint.
   only when both tokens are rendered (fog of war hides the other end).
 - Tests: `tests/test_grapple_info.py`, `webapp/static/grapple_links.test.js`.
 
+## Minimap (floating panel)
+
+The 2D VTT has a draggable, hideable minimap (`static/minimap.js`,
+`window.Minimap`; styles in `static/minimap.css`; included from `index.html`
+next to `notebook.js`). It renders the current map in a small canvas: the
+background image (when present), blocked/wall squares, doors, difficult
+terrain, colored entity dots, an unexplored fog-of-war hatch, a lighter veil
+over explored-but-not-currently-visible squares, and a rectangle showing the
+main viewport.
+
+- **Toggle:** the **View** section of the main VTT menu (`#menu`) carries a
+  "Minimap" item (`#minimap-toggle`, all roles); `ensureToggleButton()`
+  binds to it (`is-active` while open) and only falls back to a
+  `#map-chrome-left` dock button on pages without that item. Visibility
+  persists per user via localStorage.
+- **Data source:** a DOM scan of `#main-map-area .tiles-container .tile` —
+  `data-coords-x/y`, `data-blocked`, `data-door`, `data-difficult`, the
+  `.fog-of-war` child (visibility) and `.entity` (`data-id`, `data-team`,
+  `data-npc`, `data-relation`). The client only ever sees what its POV is
+  allowed to see, so the minimap can't leak hidden entities or unexplored
+  layout.
+- **Engine support:** `JsonRenderer` always emits a `team` tile attribute
+  (the battle group via `_team_group_for`, independent of the campaign
+  `team_border_tints` web extension) plus `pov_relation` — `'self'`/`'ally'`/
+  `'enemy'` computed against the viewer's POV entity by
+  `_pov_relation_for(...)` (battle `allies`/`opposing` first, then
+  campaign `groups:` enemies / shared-team checks, then an NPC-vs-PC
+  fallback; `None` for POV-less viewers like the DM). `map.html` puts
+  `data-team`, `data-npc` and `data-relation` on `.entity`.
+- **Dot colors:** POV = white with gold ring, ally = green, enemy = red,
+  from `data-relation` first (so opposing PvP PCs are red even outside
+  battle), then team comparison, then the NPC heuristic. With no POV (DM
+  view) entities are colored per team from a fixed palette, so opposing
+  groups never both read as ally-green.
+- **Click to navigate:** a minimap click maps the stretched canvas rect
+  directly into grid cells (`clientPx * cols / rect.width`), pathfinds with
+  `GET /path` (`from` = POV tile, `to` = clicked square) and commits the
+  same `{id, action: 'MoveAction', opts: {}, path}` POST to `/action` that
+  the keyboard move flow uses (through engine.js `ajaxPost` for the busy
+  badge + duplicate guards). Alt/Shift/right-click — or a viewer without a
+  POV entity (e.g. DM) — only centers the main viewport via
+  `centerViewportOnTile`. Clicks into unexplored squares are refused.
+- **Fog persistence:** explored squares (currently in line of sight at any
+  refresh) are stored per map in localStorage
+  (`n20.minimap.explored.<map>`); panel position/size/visibility persist
+  under `n20.minimap.ui.v1`.
+- **Refresh:** a debounced `MutationObserver` on `#main-map-area` rebuilds
+  the grid after tile refreshes; a `.image-container` style observer + a
+  1.5 s interval redraw the viewport rectangle under pan/zoom. Everything
+  pauses while the panel is hidden.
+- **Toggle:** the "Minimap" button injected into `#map-chrome-left`
+  (fallback: fixed bottom-left), the header ✕ hides it.
+- Tests: `n20-webapp/webapp/static/minimap.test.js` (grid scan, fog/explored,
+  relation/team dot classification, click → `/path` + MoveAction, panel
+  toggling) and `tests/test_pov_relation.py` (engine-side relation rules,
+  including opposing PvP PCs).
+
 ## New campaign at startup (`--new`)
 
 `./start_web.sh --new <dir-or-slug>` creates a bootable campaign skeleton
@@ -713,6 +977,38 @@ right away.
 `load_campaign_config` treats `login_background`, `soundtracks` and
 `default_controllers` as optional in `index.json`; `title`, `tile_size`,
 `map` and `logins` are required.
+
+## Replacing a running server (`--kill-existing`)
+
+A second `./start_web.sh` while a natural_20 server still holds the port used
+to die with Flask's bare `Address already in use`. The launcher
+(`n20-webapp/start_web.sh`, inherited by the root `start_web.sh`) now checks
+the port (`$PORT` / `FLASK_RUN_PORT`, default 5001) **before** exec'ing the
+app:
+
+- It lists the PIDs listening on the port (`lsof` → `fuser` → `ss`, first
+  available) and classifies each from `/proc/<pid>/cmdline`: a process whose
+  command line contains `webapp.app`, `webapp/app.py`, `app:app`, `gunicorn`
+  or `start_web.sh` is treated as another natural_20 server.
+- **natural_20 occupant** → prints its pid and asks
+  `Kill it and start this server here? [Y/n]`. Yes: `SIGTERM`, up to 5 s
+  grace, then `SIGKILL`, and booting continues once the port is free.
+  No (`n`) or a still-occupied port after killing → exit 1.
+  Non-interactive (no TTY, e.g. CI or piped stdin) exits 1 with a hint
+  instead of hanging on the prompt.
+- **Foreign occupant** (anything else, including the plain-`sleep` case) is
+  reported with its command line and never killed; exit 1.
+
+Skip the prompt with `--kill-existing` (position-independent flag) or
+`N20_KILL_EXISTING=1` — handy in scripts/tmux workflows:
+
+```bash
+./start_web.sh --kill-existing ../user_levels/dnd_pvp   # replace the old server
+N20_KILL_EXISTING=1 ./start_web.sh wild_sheep_chase
+```
+
+Note: a server kept alive by a supervisor (tmux respawn loop, systemd) will
+grab the port again immediately after the kill; stop it there instead.
 
 ## Reset saves at startup (`--reset`)
 
@@ -873,7 +1169,7 @@ Human players can type a free-text intent ("open the door and walk in") and have
 - Engine core: `natural20/utils/instruction_follow.py` — `InstructionPlanner` reuses the `JevActionPlanner` leaf menu (plus out-of-combat move leaves in `_move_leaves`) and returns one built action per `select_step()`, or a loop-control sentinel: `InstructionStop` (nothing fits / done), `InstructionEndTurn` (offered only when the instruction text mentions ending the turn), `InstructionReady` (out-of-turn intent in combat). `parse_player_instruction()` answers the Ready trigger/action questions with two flat Choice calls enumerated from the entity's sheet.
 - Webapp: `webapp/blueprints/helpers/instruction_follow.py` (ownership + turn gating + commit) and battle blueprint routes `POST /instruction` (start), `POST /instruction/step` (advance one step), `POST /instruction/stop`. Responses: `{status: step|done|end_turn|error, step{label}, reason}`. `end_turn` reuses the normal `/end_turn` path.
 - Run state lives in `session_state['active_instructions'][entity_uid]` (instruction text, done-step labels, step count; budget `DEFAULT_INSTRUCTION_BUDGET = 8`), so MCP callers share it; the Flask session keeps only the entity pointer.
-- Availability: `instruction_available(entity, battle)` (action-bar flag `instruction_available`, rendered next to End Turn in `_action_tabs.html`) resolves the provider via `ai_config.combat_llm_provider_for` and gates with `provider_can_follow_instructions`.
+- Availability: `instruction_available(entity, battle)` (action-bar flag `instruction_available`, rendered as a pill in the action bar's **tab row** in `_action_tabs.html`, next to Common/All/Spells so it stays visible on every tab and is never clipped by the collapsed bar) resolves the provider via `ai_config.combat_llm_provider_for` and gates with `provider_can_follow_instructions`.
 - Turn gating: own turn / legendary phase in combat, any time out of combat, refused while a reaction or bardic-inspiration prompt is open; out-of-turn intent becomes a Ready action through the `ready` sentinel.
 - Ready (Hold) parsing also prefers System One: `webapp/ready_action_handler.parse_ready_action_request` tries `parse_player_instruction` first (two Choice calls, options enumerated from the entity's actual weapons/spells/items), then the generative LLM, then the heuristic parser; `_validate_5e_legality` still applies.
 - MCP mirror: `actions.instruction` (op=start|step|stop).
@@ -890,6 +1186,26 @@ Human players can type a free-text intent ("open the door and walk in") and have
 DM repair for an already-orphaned token: `POST /admin/users` `{"op":"assign_character","username":...,"character_uid":<entity uid>,"spawn":false}` (also MCP `dm.user_admin`), and `POST /delete_entity` for any duplicate tokens (undoable via Ctrl+Z).
 
 Tests: `n20-webapp/tests/webapp/test_character_materialization.py` (adoption, no-duplicate, npc exclusion, uid claim + second-player refusal).
+
+## PvP factions in the initiative panel
+
+Battle hostility is the per-entity **battle group** (`Battle.allies` /
+`Battle.opposing` over `battle.entities[e]['group']`, hostile pairs from
+`game.yml` `groups:` via `build_opposing_groups`). PvP campaigns author
+factions there (dnd_pvp: a/b/c/d, mutual enemies) and place PCs on them
+with map `player:` `group:` entries, which `Map.add` stores as
+`entity.group`. The group dropdowns must therefore be campaign-driven:
+the template global `helpers/template_globals.campaign_group_options()`
+lists the campaign's groups (fallback a/b/c; `flavor_labels=True` adds
+the classic Allies/Enemies/Neutral suffixes for the entity info card),
+and `templates/add.html` (pre-battle panel), `templates/battle.html`
+(in-battle dropdown) and `templates/info.html.jinja` loop over it while
+pre-selecting the entity's authored group. `/add` and `/battle` also
+default a missing group to `entity.group` instead of PC→a / NPC→b.
+A hard-coded Group A default (or a dropdown that cannot name faction
+"d") registers opposing PCs under one battle group, so hostile spells
+fail with "The target must be an enemy" between real opponents. Tests:
+`n20-webapp/tests/webapp/test_pvp_group_assignment.py`.
 
 ## Scripted battles (`battle_script:` maps) — edit-mode gating
 

@@ -169,6 +169,77 @@ class TestHellishRebuke(unittest.TestCase):
         self.assertTrue(self.warlock.has_reaction(self.battle))
         self.assertEqual(attacker.hp(), attacker_start_hp)
 
+    # --- issue #34 Q1: the hit that drops you to 0 ---
+
+    def test_no_rebuke_on_the_hit_that_knocks_you_out(self):
+        """SRD 5.2.1: "a Reaction takes place immediately after its trigger".
+        The trigger is the whole hit, so by reaction time a warlock knocked to
+        0 HP is Unconscious (Incapacitated: no Actions, Bonus Actions or
+        Reactions) and gets no Hellish Rebuke."""
+        attacker = self._add_target(position=(0, 6))
+        self.battle.set_controller_for(self.warlock, _ReactionController(self.session, accept=True))
+        # One solid hit finishes the warlock (but not so hard it dies outright:
+        # overflow below max HP means unconscious, not massive damage).
+        self.warlock.attributes['hp'] = 5
+        attacker_start_hp = attacker.hp()
+        item = {'source': attacker, 'attack_name': 'unarmed_attack'}
+        self.warlock.take_damage(20, battle=self.battle, damage_type='slashing',
+                                 session=self.session, item=item)
+        self.assertTrue(self.warlock.unconscious())
+        self.assertEqual(self.warlock.hp(), 0)
+        # The reaction was never spent and no Rebuke fire landed on the attacker.
+        self.assertTrue(self.warlock.has_reaction(self.battle))
+        self.assertEqual(attacker.hp(), attacker_start_hp)
+
+    def test_rebuke_still_fires_when_the_hit_leaves_one_hp(self):
+        """The companion guard: surviving the triggering blow at 1 HP keeps
+        the reaction window open (the warlock is still conscious)."""
+        attacker = self._add_target(position=(0, 6))
+        self.battle.set_controller_for(self.warlock, _ReactionController(self.session, accept=True))
+        self.warlock.attributes['hp'] = 6
+        attacker_start_hp = attacker.hp()
+        item = {'source': attacker, 'attack_name': 'unarmed_attack'}
+        self.warlock.take_damage(5, battle=self.battle, damage_type='slashing',
+                                 session=self.session, item=item)
+        self.assertEqual(self.warlock.hp(), 1)
+        self.assertFalse(self.warlock.unconscious())
+        self.assertFalse(self.warlock.has_reaction(self.battle))
+        self.assertLess(attacker.hp(), attacker_start_hp)
+
+    # --- issue #34 Q2: temporary HP absorbs the whole hit ---
+
+    def test_rebuke_fires_when_temp_hp_absorbs_the_hit(self):
+        """Temporary HP absorbing all the damage still counts as being dealt
+        damage (the same gate as a Concentration save), so the reaction fires."""
+        attacker = self._add_target(position=(0, 6))
+        self.battle.set_controller_for(self.warlock, _ReactionController(self.session, accept=True))
+        self.warlock.grant_temp_hp(10)
+        hp_before = self.warlock.hp()
+        attacker_start_hp = attacker.hp()
+        item = {'source': attacker, 'attack_name': 'unarmed_attack'}
+        self.warlock.take_damage(3, battle=self.battle, damage_type='slashing',
+                                 session=self.session, item=item)
+        # Temp HP ate the hit: real HP untouched, temp HP spent.
+        self.assertEqual(self.warlock.hp(), hp_before)
+        self.assertEqual(self.warlock.temp_hp(), 7)
+        # ... and the reaction still fired.
+        self.assertFalse(self.warlock.has_reaction(self.battle))
+        self.assertLess(attacker.hp(), attacker_start_hp)
+
+    def test_no_rebuke_gate_when_nothing_was_dealt(self):
+        """Damage below the creature's damage threshold (0 dealt, no temp HP)
+        opens no reaction window at all."""
+        attacker = self._add_target(position=(0, 6))
+        self.battle.set_controller_for(self.warlock, _ReactionController(self.session, accept=True))
+        # A Goliath-style damage threshold swallows the whole hit.
+        self.warlock.damage_threshold = lambda: 20
+        attacker_start_hp = attacker.hp()
+        item = {'source': attacker, 'attack_name': 'unarmed_attack'}
+        self.warlock.take_damage(3, battle=self.battle, damage_type='slashing',
+                                 session=self.session, item=item)
+        self.assertTrue(self.warlock.has_reaction(self.battle))
+        self.assertEqual(attacker.hp(), attacker_start_hp)
+
 
 if __name__ == '__main__':
     unittest.main()

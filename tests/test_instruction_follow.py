@@ -82,6 +82,89 @@ def _make_battle():
     return session, battle_map, battle, fighter, goblin
 
 
+class TestApproachMovementLeaves(unittest.TestCase):
+    """A player's "move to the nearest chest" needs a leaf that walks toward
+    the chest: the strategic move scan only reasons about foes, so without
+    approach leaves the model can only answer "stop"."""
+
+    def setUp(self):
+        random.seed(7)
+        self.session = Session(root_path='tests/fixtures',
+                               event_manager=EventManager())
+        self.map = Map(self.session, 'battle_sim_objects')
+        self.session.maps['battle_sim_objects'] = self.map
+
+    def _chest(self):
+        size = self.map.size
+        for x in range(int(size[0])):
+            for y in range(int(size[1])):
+                for obj in self.map.objects[x][y]:
+                    if getattr(obj, 'type', None) == 'chest':
+                        return obj, self.map.entity_or_object_pos(obj)
+        self.fail('no chest on the fixture map')
+
+    def _spot_near(self, center, dist, visible_obj=None):
+        """A floor square `dist` away from `center` the fighter can stand on."""
+        fighter = PlayerCharacter.load(self.session, 'high_elf_fighter.yml')
+        cx, cy = int(center[0]), int(center[1])
+        for dy in range(-dist, dist + 1):
+            for dx in range(-dist, dist + 1):
+                if max(abs(dx), abs(dy)) != dist:
+                    continue
+                spot = (cx + dx, cy + dy)
+                try:
+                    if not (self.map.placeable(fighter, spot[0], spot[1])
+                            and self.map.entity_at(*spot) is None):
+                        continue
+                    if visible_obj is not None:
+                        # can_see only works for a placed entity.
+                        self.map.place(spot, fighter)
+                        seen = self.map.can_see(fighter, visible_obj)
+                        self.map.remove(fighter)
+                        if not seen:
+                            continue
+                    return spot
+                except Exception:
+                    continue
+        self.fail(f'no free spot {dist} ft from {center}')
+
+    def test_battle_step_moves_toward_the_chest(self):
+        chest, cpos = self._chest()
+        spot = self._spot_near(cpos, 5, visible_obj=chest)
+        battle = Battle(self.session, self.map)
+        fighter = PlayerCharacter.load(self.session, 'high_elf_fighter.yml')
+        goblin = self.session.npc('goblin', {'name': 'g'})
+        battle.add(fighter, 'a', position=spot, token='F')
+        battle.add(goblin, 'b', position=(spot[0], spot[1] + 1), token='g')
+        fighter.reset_turn(battle)
+        goblin.reset_turn(battle)
+        battle.start()
+
+        provider = _FakeProvider(keyword='move toward chest')
+        action, desc = follow_instruction_step(
+            provider, battle, fighter, 'move to the nearest chest', [])
+        self.assertIsNotNone(desc)
+        self.assertIn('move toward', desc)
+        self.assertIn('chest', desc)
+        self.assertEqual(type(action).__name__, 'MoveAction')
+        # The chosen option was offered to the model among the leaves.
+        offered = provider.calls[0][1]
+        self.assertTrue(any(o.startswith('move toward chest') for o in offered))
+
+    def test_no_battle_step_moves_toward_the_chest(self):
+        chest, cpos = self._chest()
+        spot = self._spot_near(cpos, 5, visible_obj=chest)
+        fighter = PlayerCharacter.load(self.session, 'high_elf_fighter.yml')
+        self.map.place(spot, fighter)
+
+        provider = _FakeProvider(keyword='move toward chest')
+        action, desc = follow_instruction_step(
+            provider, None, fighter, 'move to the nearest chest', [])
+        self.assertIsNotNone(desc)
+        self.assertIn('move toward chest', desc)
+        self.assertEqual(type(action).__name__, 'MoveAction')
+
+
 class TestProviderGuard(unittest.TestCase):
     def test_requires_decide_action(self):
         self.assertTrue(provider_can_follow_instructions(_FakeProvider()))

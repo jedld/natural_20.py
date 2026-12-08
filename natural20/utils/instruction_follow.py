@@ -214,6 +214,230 @@ class InstructionPlanner(JevActionPlanner):
         except Exception:
             return False
 
+    # -- approach movement (instruction-specific) ---------------------------- #
+
+    def _move_leaves(self):
+        """Approach leaves first, then the strategic move intents.
+
+        The base scan only reasons about foes (engage / defensive / hide /
+        offensive). A player instruction usually names a concrete
+        destination ("move to the nearest chest", "go to the door", "walk
+        to Hump"), so also offer leaves that walk toward interactable map
+        objects and creatures. They go first: ``_cap_leaves`` keeps only
+        ``MAX_JEV_OPTIONS`` per type, and the generic destination filler
+        would otherwise crowd the instruction-relevant walks out.
+        """
+        yield from self._approach_leaves()
+        yield from super()._move_leaves()
+
+    def _approach_leaves(self):
+        """``(MoveAction, description)`` closing on objects / creatures."""
+        from natural20.actions.move_action import MoveAction
+        from natural20.utils.jev_decision import (
+            MAX_JEV_LEAVES, _map_creature_roster, _name,
+        )
+
+        m, ent, battle = self._map, self._entity, self._battle
+        if m is None or ent is None:
+            return
+        try:
+            pos = m.position_of(ent)
+        except Exception:
+            pos = None
+        if not pos:
+            return
+        move_ft = ent.available_movement(battle)
+        if move_ft <= 0:
+            return
+
+        def obj_label(obj):
+            label = getattr(obj, 'name', None)
+            if not label:
+                getter = getattr(obj, 'label', None)
+                label = getter() if callable(getter) else getter
+            return label or 'object'
+
+        # Targets: interactable map objects (chests, doors, levers ...) the
+        # entity can see or sense, then creatures on the map.
+        targets = []
+        admin = bool(getattr(ent, 'is_admin', False))
+        seen_ids = set()
+        try:
+            size = m.size
+            for x in range(int(size[0])):
+                for y in range(int(size[1])):
+                    for obj in m.objects[x][y]:
+                        if id(obj) in seen_ids:
+                            continue
+                        seen_ids.add(id(obj))
+                        if obj is ent:
+                            continue
+                        try:
+                            verbs = obj.available_interactions(
+                                ent, battle, admin=admin) or {}
+                        except Exception:
+                            verbs = {}
+                        if not verbs:
+                            continue
+                        # No knowledge gate here: an instruction is
+                        # player-driven, like clicking a reachable square in
+                        # the move flow. Unreachable destinations simply
+                        # produce no path.
+                        try:
+                            opos = m.entity_or_object_pos(obj)
+                        except Exception:
+                            opos = None
+                        if not opos:
+                            continue
+                        targets.append((obj_label(obj), tuple(opos)))
+        except Exception as exc:
+            logger.debug("[InstrFollow] approach objects failed: %s", exc)
+
+        try:
+            if battle is not None:
+                creatures = [c for c in battle.entities
+                             if c is not ent and not c.dead()]
+            else:
+                creatures = [c for c in _map_creature_roster(m)
+                             if c is not ent]
+            for c in creatures:
+                try:
+                    opos = m.position_of(c)
+                except Exception:
+                    opos = None
+                if not opos:
+                    continue
+                targets.append((_name(c), tuple(opos)))
+        except Exception as exc:
+            logger.debug("[InstrFollow] approach creatures failed: %s", exc)
+
+        if not targets:
+            return
+
+        # Closest targets first; walk up to the squares touching the target.
+        # Skip targets already reached (gap <= 1): the entity stands on or
+        # touches them (floor/fixture objects sit under every token), so
+        # movement would add nothing and only clutter the menu.
+        def target_gap(item):
+            tx, ty = item[1]
+            return max(abs(tx - int(pos[0])), abs(ty - int(pos[1])))
+
+        targets = [t for t in targets if 1 < target_gap(t)]
+        targets.sort(key=target_gap)
+
+        pc_calc = None
+        if battle is not None:
+            from natural20.ai.path_compute import PathCompute
+            is_pc = getattr(ent, 'npc', None)
+            is_pc = is_pc() if callable(is_pc) else bool(is_pc)
+            pc_calc = PathCompute(battle, m, ent, ignore_opposing=not is_pc)
+        step_ft = getattr(m, 'feet_per_grid', 5) or 5
+        max_steps = max(1, int(move_ft // step_ft))
+
+        def toward_path(tx, ty):
+            """Path walking as far toward (tx, ty) as this turn allows.
+
+            Instructions run one step at a time, so the destination does
+            not need to be reachable in a single turn: in combat take the
+            real path to the nearest square touching the target and
+            truncate it to the movement budget; out of combat walk
+            straight toward it (same semantics as the base scan).
+            Returns ``(path, reached)`` or ``None``.
+            """
+            ring = [(tx + dx, ty + dy)
+                    for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+                    if (dx, dy) != (0, 0)]
+            ring.sort(key=lambda d: max(abs(d[0] - int(pos[0])),
+                                        abs(d[1] - int(pos[1]))))
+            if pc_calc is not None:
+                big = move_ft + 40 * step_ft
+                for dest in ring:
+                    try:
+                        full = pc_calc.compute_path(
+                            int(pos[0]), int(pos[1]), dest[0], dest[1],
+                            available_movement_cost=big)
+                    except Exception:
+                        full = None
+                    if not full or len(full) < 2:
+                        continue
+                    if len(full) - 1 <= max_steps:
+                        return full, True
+                    for k in range(min(max_steps, len(full) - 2), 0, -1):
+                        d = full[k]
+                        try:
+                            p = pc_calc.compute_path(
+                                int(pos[0]), int(pos[1]), int(d[0]), int(d[1]),
+                                available_movement_cost=move_ft)
+                        except Exception:
+                            p = None
+                            continue
+                        if p and len(p) >= 2:
+                            return p, False
+                return None
+            # Out of combat: straight walk toward the target, capped like
+            # the base destination scan.
+            for dest in ring:
+                path = [list(pos)]
+                cur = (int(pos[0]), int(pos[1]))
+                reached = False
+                for _ in range(max_steps):
+                    if cur == dest:
+                        reached = True
+                        break
+                    dx = (dest[0] > cur[0]) - (dest[0] < cur[0])
+                    dy = (dest[1] > cur[1]) - (dest[1] < cur[1])
+                    nxt = (cur[0] + dx, cur[1] + dy)
+                    try:
+                        if not m.placeable(ent, nxt[0], nxt[1]):
+                            nxt2 = (cur[0] + dx, cur[1])
+                            nxt3 = (cur[0], cur[1] + dy)
+                            for alt in (nxt2, nxt3):
+                                try:
+                                    if m.placeable(ent, alt[0], alt[1]):
+                                        nxt = alt
+                                        break
+                                except Exception:
+                                    pass
+                            else:
+                                break
+                        elif m.entity_at(*nxt) not in (None, ent):
+                            break
+                    except Exception:
+                        break
+                    path.append(list(nxt))
+                    cur = nxt
+                if len(path) >= 2:
+                    return path, reached or cur == dest
+            return None
+
+        emitted = 0
+        for label, (tx, ty) in targets:
+            if emitted >= max(1, MAX_JEV_LEAVES // 8):
+                return
+            res = toward_path(int(tx), int(ty))
+            if res is None:
+                continue
+            path, _reached = res
+            end = tuple(path[-1])
+            try:
+                if not m.placeable(ent, end[0], end[1], battle):
+                    continue
+                occupant = m.entity_at(*end)
+                if occupant is not None and occupant is not ent:
+                    continue
+            except Exception:
+                continue
+            action = MoveAction(self._session, ent, 'move')
+            action.move_path = [list(pos)] + [list(sq) for sq in path[1:]]
+            try:
+                d = int(round(m.distance_to_square(
+                    ent, tx, ty) * (getattr(m, 'feet_per_grid', 5) or 5)))
+            except Exception:
+                d = None
+            suffix = f" ({d} ft away)" if d is not None else ""
+            yield (action, f"move toward {label} at ({tx}, {ty}){suffix}")
+            emitted += 1
+
     def _pop_sentinel(self, leaf, descs):
         action, desc = leaf[1], leaf[2]
         if is_instruction_sentinel(action):

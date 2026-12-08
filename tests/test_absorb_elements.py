@@ -77,6 +77,10 @@ class AbsorbElementsTestCase(unittest.TestCase):
 
     def test_triggers_on_fire_damage_and_heals_triggering_hit(self):
         self.battle.set_controller_for(self.wizard, _ReactionController(self.session, accept=True))
+        # Give the wizard headroom so the firebolt doesn't KO him: the
+        # reaction window opens right after the trigger resolves (issue #34
+        # Q1), and a creature at 0 HP is already Unconscious then.
+        self.wizard.attributes['hp'] = 30
         start_hp = self.wizard.hp()
         item = {'source': self.attacker, 'attack_name': 'firebolt', 'damage_type': 'fire'}
         self.wizard.take_damage(10, battle=self.battle, damage_type='fire',
@@ -85,6 +89,22 @@ class AbsorbElementsTestCase(unittest.TestCase):
         self.assertEqual(self.wizard.hp(), start_hp - 5)
         self.assertTrue(self.wizard.has_effect('resistance_override'))
         self.assertIn('absorb_elements', self.wizard.statuses)
+
+    def test_no_absorb_when_the_firebolt_knocks_you_out(self):
+        """Issue #34 Q1 for Absorb Elements: a hit that drops the caster to
+        0 HP leaves him Unconscious (Incapacitated) by the time the reaction
+        window opens, so no reaction is spent."""
+        self.battle.set_controller_for(self.wizard, _ReactionController(self.session, accept=True))
+        start_hp = self.wizard.hp()  # 6: the firebolt finishes him
+        item = {'source': self.attacker, 'attack_name': 'firebolt', 'damage_type': 'fire'}
+        self.wizard.take_damage(10, battle=self.battle, damage_type='fire',
+                                session=self.session, item=item)
+        self.assertTrue(self.wizard.unconscious())
+        self.assertEqual(self.wizard.hp(), 0)
+        self.assertEqual(start_hp, 6)
+        # Reaction untouched: an incapacitated creature simply gets no window.
+        self.assertTrue(self.wizard.has_reaction(self.battle))
+        self.assertFalse(self.wizard.has_effect('resistance_override'))
 
     def _arm_absorb_elements(self, entity, damage_type='fire'):
         """Apply Absorb Elements to ``entity`` and return the melee hook handler."""

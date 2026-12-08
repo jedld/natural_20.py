@@ -4111,3 +4111,73 @@ CLASS_TAG_MAPPING = {
 **Rule:** Object classes that are generic (usable across campaigns) belong in
 the engine core. Campaign-specific logic (like entity removal) should live in
 the campaign's `webapp/` folder as event listeners.
+
+---
+
+## Reaction step windows (Mantle of Inspiration and friends)
+
+Generic engine support for the "the target can use its reaction to move up
+to its Speed without provoking opportunity attacks" clause (the College of
+Glamour **Mantle of Inspiration**, and any future feature/item with the same
+shape). Implemented in `natural20/utils/reaction_steps.py`; the flavor text
+lives in the campaign/pack YAML only.
+
+### The window
+
+The grant is stored in the battle's per-entity state (plain dict → undo
+journaled, save/load safe):
+
+```python
+battle.entity_state_for(target)['reaction_step'] = {
+    'kind': 'mantle_step',        # which feature opened the window
+    'feet': 30,                   # movement budget for the step
+    'source_uid': '<bard uid>',   # who granted it
+}
+```
+
+The window closes when the creature steps (a `MoveAction` with
+`reaction_move=True`: fresh full-speed budget, no opportunity attacks, pays
+the reaction), or at the start of its next turn (`Entity.reset_turn`).
+Declining only ends the *wait* — the window stays open until the next turn
+(5e reactions can be used any time before then).
+
+### The offer goes through each target's own controller
+
+`reaction_steps.offer_step_window(battle, granting_action, target, feet,
+kind, source)` mirrors the Counterspell/opportunity-attack reaction
+windows: it always asks `battle.controller_for(target).select_reaction(...)`
+with an event of `type: 'reaction_step'` — **never the grantor's controller**,
+so it works however many different players/AIs own the targets:
+
+- **AI controllers** answer synchronously. `GenericController` has a
+  `reaction_step` branch that takes the heuristic candidate move when one
+  was built (`choose_ai_step` only proposes a step when leaving would pay
+  off — escape an enemy's reach or the creature's nerve has broken) or
+  passes; JEV/LLM controllers get the same candidate list and may decide
+  differently.
+- **Human controllers** (`WebController`) yield, so the offer raises
+  `AsyncReactionHandler` (carrying `.step_window`): the game loop / `/action`
+  route parks it in `waiting_for_reaction`, and the VTT shows the
+  `reactions/reaction_step.html` prompt in `#reaction-modal`. The move flow
+  is briefly enabled; the loop **waits** until the controller confirms a
+  finished path (`POST /reaction` `reaction=step-move` + JSON `path`) or
+  passes (`reaction=no-reaction`). The chosen move is stored on the
+  granting action (`add_reaction`) and folded into its re-resolution, so
+  the step costs the target's reaction — not the grantor's — and commits
+  atomically with the feature.
+
+### VTT routes
+
+- `GET/POST /reaction` — the standard reaction machinery above
+  (`reaction_type: 'reaction_step'`).
+- `GET /reaction_step` + `POST /reaction_step/skip` — fallback prompt for
+  windows whose controller was never asked (silent while an async offer is
+  pending).
+- The `/action` route (and MCP `actions.move`) auto-convert an out-of-turn
+  `MoveAction` by a windowed creature into the reaction step.
+- `reaction_step_window` / `reaction_step_end` engine events are relayed as
+  socket messages (toast + prompt refresh); see
+  `webapp/blueprints/helpers/effects.py`.
+
+Tests: `tests/test_reaction_step_windows.py`,
+`n20-webapp/tests/webapp/test_reaction_step_routes.py`.

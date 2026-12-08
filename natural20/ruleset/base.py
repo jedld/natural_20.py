@@ -191,6 +191,12 @@ class Ruleset(ABC):
         SRD 5.2.1 p. 161). Kept as a hook so a campaign can override it."""
         return int(self._override("shield_ac_bonus", 5))
 
+    def stunned_sets_speed_zero(self) -> bool:
+        """2014 Stunned: "can't move" (SRD 5.1) — the condition zeroes Speed.
+        2024 Stunned has no Speed clause (SRD 5.2.1), so a stunned creature
+        keeps its Speed and may still move on its turn (issue #34 Q5)."""
+        return bool(self._override("stunned_sets_speed_zero", True))
+
     # --- Wild Shape (Druid) ---
     _MOON_WILD_SHAPE_CR_2014 = ((18, 5.0), (14, 4.0), (10, 3.0), (6, 2.0), (2, 1.0))
 

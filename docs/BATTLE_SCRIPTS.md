@@ -73,7 +73,45 @@ battle_script:
   `finish_scripted_battle(game, battle)`, which runs the `on_battle_end`
   steps and clears the active-script pointer. `combat_only` zones (hazards
   and barriers, the default) burn out when the battle demotes to environment
-  ticking.
+  ticking — `demote_battle_zones_to_environment` retires any zone that is
+  `expired()` the moment its battle is gone, so barrier tiles leave the map
+  immediately instead of waiting for the next environment tick.
+- **Map refresh (no browser reload):** zone tile changes are pushed to all
+  VTT clients through the generic **`zone_changed`** EventManager seam (see
+  below). `start_battle_script` also emits one `refresh_map` after starting
+  (covering message steps and entity placement), and `end_current_battle`
+  emits one after the battle ends.
+- **Slot races:** if a battle appears between the "no battle active" guard
+  and battle creation (an `on_map_load` auto-arm racing a forced DM/MCP
+  run), `start_battle_script` demotes the displaced battle when claiming
+  the slot — its combat-only barriers/hazards burn out instead of leaking
+  tiles onto the map (their zones would never expire, since the orphaned
+  battle object still references them).
+
+## Map refresh for zone lifecycle (the `zone_changed` seam)
+
+Barrier/hazard tiles appear and vanish on engine ticks — battle start, top-
+of-round expiry, battle end — with no player action behind them, and
+`/update` caches rendered map HTML keyed on the render epoch. Without a
+push, clients keep a stale map until a browser reload. The engine therefore
+emits a `zone_changed` event (`{'event': 'zone_changed', 'phase':
+'created'|'dismissed', 'zone_id', 'zone_name'}`) through the shared session
+`EventManager`:
+
+- `created` — `Battle.register_zone(...)` and
+  `natural20.environment_zones.register_environment_zone(...)` when a zone's
+  tiles newly appear (pass `notify=False` for re-registrations that do not
+  change the map: promotion at battle start, save/load relink, battle-end
+  demotion).
+- `dismissed` — `PersistentAoEZone.dismiss()` (the single chokepoint for
+  tile removal: expiry ticks, dispel, owner death, battle-end burnout).
+
+The webapp listener (`webapp/blueprints/helpers/effects.py`, registered by
+`register_effect_listeners`) coalesces bursts of zone events into one
+`{'type': 'refresh_map'}` socket push; the `app.py` epoch guard bumps the
+render epoch. Tests: `tests/test_zone_change_events.py`,
+`n20-webapp/tests/webapp/test_zone_refresh_listener.py`.
+
 - **Manual trigger / DM control:** `trigger: manual` scripts (or forced
   re-runs) go through `run_battle_script(game, map_name=..., sid=...,
   force=True)`, exposed as the DM-only Flask route **`/dm/battle_script`**
@@ -183,8 +221,10 @@ turn completes). A hazard/barrier created during player round 1 with
 ## Testing hooks
 
 - Engine: `tests/test_battle_script.py` (DSL resolution, barriers, hazards,
-  round gating, save/load, end_battle).
-- Webapp glue: `n20-webapp/tests/webapp/test_scripted_battles.py`.
+  round gating, save/load, end_battle), `tests/test_zone_change_events.py`
+  (zone_created/dismissed UI events, battle-end burnout).
+- Webapp glue: `n20-webapp/tests/webapp/test_scripted_battles.py`,
+  `n20-webapp/tests/webapp/test_zone_refresh_listener.py`.
 
 ## dnd_pvp example
 

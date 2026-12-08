@@ -16,13 +16,29 @@ def _zones_for_map(battle_map):
     return zones
 
 
-def register_environment_zone(zone) -> None:
+def register_environment_zone(zone, *, notify: bool = True) -> None:
     battle_map = getattr(zone, 'map', None)
     if battle_map is None:
         return
     zones = _zones_for_map(battle_map)
     if zone not in zones:
         zones.append(zone)
+        if notify:
+            # UI seam: the zone's tiles just appeared on the map outside an
+            # action (e.g. an exploration cast); let the web layer push a map
+            # refresh to clients.
+            try:
+                em = getattr(getattr(battle_map, 'session', None), 'event_manager', None)
+                if em is not None:
+                    em.received_event({
+                        'source': zone,
+                        'event': 'zone_changed',
+                        'phase': 'created',
+                        'zone_id': getattr(zone, 'id', None),
+                        'zone_name': getattr(zone, 'name', None),
+                    })
+            except Exception:
+                pass
 
 
 def unregister_environment_zone(zone, *, dismiss: bool = False) -> None:
@@ -52,7 +68,7 @@ def promote_environment_zones_to_battle(battle) -> None:
         return
     for battle_map in getattr(battle, 'maps', None) or []:
         for zone in list(_zones_for_map(battle_map)):
-            battle.register_zone(zone)
+            battle.register_zone(zone, notify=False)
             try:
                 _zones_for_map(battle_map).remove(zone)
             except ValueError:
@@ -65,8 +81,22 @@ def demote_battle_zones_to_environment(battle) -> None:
     if battle is None:
         return
     for zone in list(getattr(battle, 'active_zones', []) or []):
-        register_environment_zone(zone)
         zone.battle = None
+        # Combat-only zones (battle-script hazards and Wall of Force style
+        # barriers) are expired the moment their battle is gone: retire them
+        # now instead of leaving their tiles on the map until the next
+        # environment tick. Zones that survive outside combat keep ticking.
+        try:
+            expired = zone.expired()
+        except Exception:
+            expired = False
+        if expired:
+            try:
+                zone.dismiss()
+            except Exception:
+                pass
+            continue
+        register_environment_zone(zone, notify=False)
     battle.active_zones.clear()
 
 

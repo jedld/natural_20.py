@@ -100,6 +100,12 @@ class Ruleset2024(Ruleset2014):
     def shield_ac_bonus(self) -> int:
         return int(self._override("shield_ac_bonus", 5))  # SRD 5.2.1 p. 161: still +5
 
+    def stunned_sets_speed_zero(self) -> bool:
+        # SRD 5.2.1 Stunned: no Speed clause (unlike Paralyzed / Petrified /
+        # Unconscious, which say "Speed 0"), so a stunned creature keeps
+        # moving (issue #34 Q5).
+        return bool(self._override("stunned_sets_speed_zero", False))
+
     # --- Wild Shape (Druid), PHB 2024 ---
     _MOON_WILD_SHAPE_CR_2024 = ((18, 6.0), (15, 5.0), (12, 4.0), (9, 3.0), (6, 2.0), (3, 1.0))
 

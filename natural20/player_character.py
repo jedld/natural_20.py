@@ -714,6 +714,19 @@ class PlayerCharacter(Entity, Fighter, Rogue, Wizard, Cleric, Paladin, Warlock, 
       # SRD: a restrained creature's speed is 0 (Entity.speed does the
       # same; this override must not skip it).
       return 0
+    # Zero-speed statuses, mirroring Entity.speed (issue #34 Q5): Paralyzed,
+    # Petrified, Unconscious and the engine's sleep/dead statuses each set
+    # "Speed 0" (SRD 5.2.1); 2014 Stunned says "can't move" while 2024
+    # Stunned keeps its Speed, so the ruleset decides for that one.
+    statuses = getattr(self, 'statuses', ())
+    if ('paralyzed' in statuses or 'unconscious' in statuses
+            or 'petrified' in statuses or 'sleep' in statuses
+            or 'dead' in statuses):
+      return 0
+    if 'stunned' in statuses:
+      ruleset = getattr(getattr(self, 'session', None), 'ruleset', None)
+      if ruleset is None or ruleset.stunned_sets_speed_zero():
+        return 0
     if getattr(self, '_in_shell', False):
       return 0
     if _wild_shape.is_wild_shaped(self):

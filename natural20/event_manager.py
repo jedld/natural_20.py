@@ -1038,6 +1038,16 @@ class EventManager:
             'bardic_inspiration': lambda event: self.output_logger.log(
                 f"{self.show_name(event)} inspires {self.show_target_name(event)} with a {event.get('die', '1d6')} Bardic Inspiration die."
             ),
+            'mantle_of_inspiration_target': lambda event: self.output_logger.log(
+                f"{self.show_target_name(event)} gains {event.get('value', 0)} temporary hit points from Mantle of Inspiration."
+            ),
+            'reaction_step_window': lambda event: self.output_logger.log(
+                f"{self.show_target_name(event)} can use its reaction to move up to "
+                f"{event.get('feet', 0)} ft without provoking opportunity attacks."
+            ),
+            'reaction_step_end': lambda event: self.output_logger.log(
+                f"{self.show_name(event)}'s step window closes."
+            ),
             'bardic_inspiration_used': lambda event: self.output_logger.log(
                 f"{self.show_name(event)} uses Bardic Inspiration ({event.get('die', '1d6')}) and adds {event.get('bonus')} (rolled {event.get('roll')})."
             ),

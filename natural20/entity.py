@@ -2938,6 +2938,17 @@ class Entity(EntityStateEvaluator, Notable):
 
         # Help expires at the start of the helper's next turn (handled above), not the recipient's.
 
+        # Reaction step windows (Mantle of Inspiration, see
+        # natural20/utils/reaction_steps.py) do not survive to your own
+        # next turn: the reaction refreshed, the moment passed.
+        if entity_state.pop('reaction_step', None) is not None:
+            try:
+                battle.event_manager.received_event({
+                    'event': 'reaction_step_end', 'source': self,
+                })
+            except Exception:
+                pass
+
         try:
             from natural20.weapon_mastery import expire_mastery_start_of_turn
             expire_mastery_start_of_turn(self, battle)
@@ -3251,6 +3262,22 @@ class Entity(EntityStateEvaluator, Notable):
         if self.restrained():
             return 0
 
+        # SRD 5.2.1: Paralyzed, Petrified and Unconscious each say "Speed 0.
+        # Your Speed is 0 and can't increase." (the 2014 SRD says the same
+        # creatures "can't move"); the engine's ``sleep`` status is the Sleep
+        # spell's Unconscious equivalent. Stunned carries no Speed clause in
+        # 2024 (issue #34 Q5) — a stunned creature keeps its Speed — but 2014
+        # Stunned says "can't move", so the ruleset decides.
+        statuses = getattr(self, 'statuses', ())
+        if ('paralyzed' in statuses or 'unconscious' in statuses
+                or 'petrified' in statuses or 'sleep' in statuses
+                or 'dead' in statuses):
+            return 0
+        if 'stunned' in statuses:
+            ruleset = getattr(getattr(self, 'session', None), 'ruleset', None)
+            if ruleset is None or ruleset.stunned_sets_speed_zero():
+                return 0
+
         c_speed = self.fly_speed() if self.is_flying() else self.properties['speed']
 
         if self.has_effect('speed_override'):
@@ -3502,8 +3529,17 @@ class Entity(EntityStateEvaluator, Notable):
         return False
 
     def has_effect(self, effect_type):
-        for item in self.equipped_items():
-            if not item.get('magic_active', True):
+        # Hot path: called from Map.passable / size / token_size during every
+        # A* neighbor test and every rendered tile's LOS check. Scan the raw
+        # equipped item definitions instead of equipped_items(), which builds
+        # a full 40-key display dict (_to_item) per item on every call.
+        # Same semantics: item effects only count while attuned/magic-active.
+        from natural20.utils.item_mechanics import is_attuned
+        for k in self.properties.get('equipped', []):
+            item = self.session.load_thing(k)
+            if not item:
+                raise Exception(f"unknown item {k}")
+            if not is_attuned(self, k, item):
                 continue
             effects = item.get('effect', [])
             if isinstance(effects, str):
@@ -4540,31 +4576,6 @@ class Entity(EntityStateEvaluator, Notable):
                 hit_state['mastery_damage_dealt'] = (
                     int(hit_state.get('mastery_damage_dealt', 0) or 0) + item['_damage_dealt'])
 
-        # Damage-triggered reaction spells (e.g. Hellish Rebuke, Absorb Elements).
-        # Resolve before HP is reduced so reactions still fire when the hit would
-        # drop the target to 0 HP.
-        if (battle is not None
-                and total_damage > 0
-                and self.conscious()
-                and attacker is not None
-                and attacker is not self
-                and not (item and item.get('source_spell') in ('hellish_rebuke', 'absorb_elements'))):
-            try:
-                from natural20.utils.attack_util import after_take_damage_hook
-                hook_context = dict(item or {})
-                hook_context['damage_type'] = damage_type
-                hook_context['applied_damage'] = total_damage
-                hook_context['raw_damage'] = dmg
-                reaction_events = after_take_damage_hook(battle, self, attacker, hook_context)
-                for reaction_event in reaction_events or []:
-                    if reaction_event.get('type') == 'absorb_elements':
-                        mitigated = int(reaction_event.get('heal_amount') or 0)
-                        if mitigated > 0:
-                            total_damage = max(0, total_damage - mitigated)
-            except Exception:
-                # Reaction-trigger failures must never break the main damage flow.
-                pass
-
         if dmg > 0:
             from natural20.utils.monster_traits import note_damage_for_regeneration
             note_damage_for_regeneration(self, damage_type, item)
@@ -4716,6 +4727,43 @@ class Entity(EntityStateEvaluator, Notable):
                 item['_applied_damage'] = total_damage
 
             session.event_manager.received_event({'source': self, 'event': 'damage', 'total_damage': total_damage, 'damage_threshold_active': damage_threshold_active, 'value': dmg, 'damage_type': damage_type, 'roll_info': roll_info, 'instant_death': instant_death, 'sneak_attack': sneak_attack, 'temp_hp_absorbed': temp_hp_absorbed})
+
+        # Damage-triggered reaction spells (e.g. Hellish Rebuke, Absorb
+        # Elements). SRD 5.2.1: "a Reaction takes place immediately after its
+        # trigger" — so the window opens after this hit has fully resolved
+        # (HP applied, 0 HP already Unconscious): a Warlock knocked out by the
+        # triggering blow is Incapacitated and gets no Rebuke (issue #34 Q1).
+        # The gate mirrors ``should_trigger_damage``: temporary HP absorbing
+        # the whole hit still counts as being dealt damage, as for a
+        # Concentration save (issue #34 Q2).
+        if (battle is not None
+                and should_trigger_damage
+                and self.conscious()
+                and attacker is not None
+                and attacker is not self
+                and not (item and item.get('source_spell') in ('hellish_rebuke', 'absorb_elements'))):
+            try:
+                from natural20.utils.attack_util import after_take_damage_hook
+                hook_context = dict(item or {})
+                hook_context['damage_type'] = damage_type
+                hook_context['applied_damage'] = total_damage
+                hook_context['raw_damage'] = dmg
+                reaction_events = after_take_damage_hook(battle, self, attacker, hook_context)
+                for reaction_event in reaction_events or []:
+                    if reaction_event.get('type') == 'absorb_elements':
+                        mitigated = int(reaction_event.get('heal_amount') or 0)
+                        if mitigated > 0:
+                            # Absorb Elements' resistance retroactively halves
+                            # the triggering hit: heal the mitigated portion
+                            # back onto the target.
+                            self.attributes['hp'] += mitigated
+                            total_damage = max(0, total_damage - mitigated)
+                            if hit_state is not None:
+                                hit_state['concentration_damage'] = max(
+                                    0, int(hit_state.get('concentration_damage', 0) or 0) - mitigated)
+            except Exception:
+                # Reaction-trigger failures must never break the main damage flow.
+                pass
 
         if total_damage > 0 and item and self.attributes.get('charmed_by'):
             from natural20.utils.monster_traits import on_harmed_while_charmed

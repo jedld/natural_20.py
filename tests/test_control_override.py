@@ -240,8 +240,14 @@ class TestWhileActiveSkipsIncapacitated(unittest.TestCase):
         # Force the loop to terminate after a single round.
         self.battle.while_active(max_rounds=1, callback=cb)
 
-        # The incapacitated fighter should never have hit the callback.
-        self.assertNotIn(self.fighter, callback_calls)
+        # The incapacitated fighter still gets its turn played through the
+        # callback (mirroring the webapp's ai_loop call): a 2024 stunned
+        # walker keeps its Speed, while the zero-speed conditions come out
+        # of MoveAction with a 0 budget. The action budgets are zeroed.
+        self.assertIn(self.fighter, callback_calls)
+        state = self.battle.entity_state_for(self.fighter)
+        self.assertEqual(state['action'], 0)
+        self.assertEqual(state['bonus_action'], 0)
         # And we should have seen at least one ``turn_skipped`` event for
         # the fighter.
         targets = [e.get('target') for e in events]

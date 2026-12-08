@@ -314,7 +314,10 @@ def build_params(session, entity, battle, build_info, map=None, auto_target=True
 
         if isinstance(match, dict):
             _match = match.get(param_type, None)
-            if not isinstance(_match, list):
+            # A param missing from the match dict means "no filter for this
+            # param" — wrapping the None into [None] would filter every
+            # option out (e.g. an un-matched select_choice stage).
+            if _match is not None and not isinstance(_match, list):
                 _match = [_match]
         else:
             _match = match

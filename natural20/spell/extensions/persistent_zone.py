@@ -127,6 +127,41 @@ class PersistentAoEZone:
                 unregister_environment_zone(self)
             except Exception:
                 pass
+        # UI seam: the zone's tiles just left the map. Zone expiries are
+        # engine ticks (not player actions), so nothing else bumps the render
+        # epoch; the shared session EventManager lets the web layer push a
+        # map refresh to clients.
+        self._notify_zone_changed('dismissed')
+
+    # --- UI notification -------------------------------------------------
+
+    def _event_manager(self):
+        """Best-effort shared EventManager for UI notifications."""
+        battle = getattr(self, "battle", None)
+        em = getattr(battle, "event_manager", None)
+        if em is None:
+            em = getattr(getattr(battle, "session", None), "event_manager", None)
+        if em is None:
+            session = getattr(getattr(self, "map", None), "session", None)
+            em = getattr(session, "event_manager", None)
+        return em
+
+    def _notify_zone_changed(self, phase: str) -> None:
+        """Emit a ``zone_changed`` event (phase: created / dismissed) so the
+        web UI can re-render the map when a zone's tiles appear or vanish."""
+        try:
+            em = self._event_manager()
+            if em is None:
+                return
+            em.received_event({
+                'source': self,
+                'event': 'zone_changed',
+                'phase': phase,
+                'zone_id': self.id,
+                'zone_name': self.name,
+            })
+        except Exception:
+            pass
 
     # --- serialization (Phase 4 will plug into the registry) -----------
 

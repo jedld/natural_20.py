@@ -162,7 +162,15 @@ class DivineSmiteEffect:
         return [level for level, qty in sorted(slots.items()) if level > 0 and qty > 0]
 
     def _is_valid_melee_hit(self, entity, hit_result) -> bool:
-        if hit_result.get('thrown'):
+        # 2024 Divine Smite (SRD 5.2.1): "immediately after hitting a target
+        # with a Melee weapon or an Unarmed Strike". The Javelin is a Simple
+        # *Melee* weapon with the Thrown property, so a thrown Javelin (or
+        # Handaxe, Spear, ...) hit qualifies in 2024 (issue #34 Q6). 2014
+        # keeps rejecting thrown hits.
+        ruleset = getattr(getattr(entity, 'session', None), 'ruleset', None)
+        smite_is_spell = bool(ruleset and ruleset.paladin_smite_is_spell())
+
+        if hit_result.get('thrown') and not smite_is_spell:
             return False
 
         weapon_meta = None
@@ -180,8 +188,7 @@ class DivineSmiteEffect:
             return False
 
         # 2024: unarmed strikes also qualify for Divine Smite.
-        ruleset = getattr(getattr(entity, 'session', None), 'ruleset', None)
-        if ruleset and ruleset.paladin_smite_is_spell():
+        if smite_is_spell:
             return True
 
         props = weapon_meta.get('properties') or []
