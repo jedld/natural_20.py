@@ -2160,7 +2160,14 @@ class Battle():
                 )
                 if hasattr(choice, 'send'):
                     from natural20.exceptions import AsyncReactionHandler
-                    raise AsyncReactionHandler(owner, choice, action, 'ready_trigger')
+                    handler = AsyncReactionHandler(owner, choice, action, 'ready_trigger')
+                    # Trigger context for the VTT prompt (reactions/
+                    # ready_trigger.html): mirrors handler.step_window in
+                    # reaction_steps.offer_step_window. The template reads
+                    # the description, the triggering event and the action
+                    # spec (kind == 'move' offers a destination picker).
+                    handler.trigger_event = trigger_event_dict
+                    raise handler
                 if choice is None:
                     # Player ignored this trigger occurrence: spend no reaction, keep Ready active.
                     continue

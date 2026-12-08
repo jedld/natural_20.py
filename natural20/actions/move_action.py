@@ -83,6 +83,17 @@ class MoveAction(Action):
         self.stack_descent = opts.get('stack_descent')
         self.as_dash = False
         self.as_bonus_action = False
+        # Reaction-paid flag (Ready held move, reaction-step window): the
+        # mover's reaction is consumed when the move fires (MoveAction.apply),
+        # mirroring AttackAction's held-attack convention.
+        self.as_reaction = False
+        # Reaction step window (Mantle of Inspiration and friends,
+        # natural20/utils/reaction_steps.py): True when this move IS the
+        # reaction step — it runs on the window's fresh full-speed budget
+        # (independent of the turn's remaining movement), provokes no
+        # opportunity attacks, costs the mover's reaction, and closes the
+        # open step window when it fires (MoveAction.apply).
+        self.reaction_move = False
         # Out-of-combat exploration: when True the move budget is not
         # capped by the entity's speed. Only set this when there is no
         # active battle (or the entity is not a combatant) — the engine
@@ -105,6 +116,8 @@ class MoveAction(Action):
         hash['jump_index'] = self.jump_index
         hash['as_dash'] = self.as_dash
         hash['as_bonus_action'] = self.as_bonus_action
+        hash['as_reaction'] = self.as_reaction
+        hash['reaction_move'] = self.reaction_move
         hash['unlimited_movement'] = self.unlimited_movement
         hash['stack_descent'] = self.stack_descent
         hash['legendary_action'] = self.legendary_action
@@ -120,6 +133,8 @@ class MoveAction(Action):
         action.jump_index = hash.get('jump_index', [])
         action.as_dash = hash.get('as_dash', False)
         action.as_bonus_action = hash.get('as_bonus_action', False)
+        action.as_reaction = hash.get('as_reaction', False)
+        action.reaction_move = hash.get('reaction_move', False)
         action.unlimited_movement = hash.get('unlimited_movement', False)
         action.stack_descent = hash.get('stack_descent')
         action.legendary_action = hash.get('legendary_action', False)
@@ -145,6 +160,8 @@ class MoveAction(Action):
         action.legendary_cost = self.legendary_cost
         action.ignore_opportunity_attacks = self.ignore_opportunity_attacks
         action.target_altitude_ft = self.target_altitude_ft
+        action.as_reaction = self.as_reaction
+        action.reaction_move = self.reaction_move
         return action
 
     @staticmethod
@@ -233,6 +250,15 @@ class MoveAction(Action):
                 movement_budget = (mx + my) * 4
         elif self.legendary_action:
             movement_budget = (self.source.speed() // 5)
+        elif self.reaction_move:
+            # Reaction step window (Mantle of Inspiration and friends): the
+            # step runs on the window's budget — the creature's full speed by
+            # default — paid with its reaction, independent of the turn's
+            # remaining movement pool (which stays untouched).
+            from natural20.utils import reaction_steps
+            window = reaction_steps.step_window(self.source, battle) if battle is not None else None
+            step_feet = (window or {}).get('feet') or self.source.speed()
+            movement_budget = int(step_feet) // 5
         elif self.as_dash:
             movement_budget = (self.source.speed // 5)
         else:
@@ -398,6 +424,11 @@ class MoveAction(Action):
                 'as_bonus_action': self.as_bonus_action,
                 'as_legendary_action': bool(self.legendary_action),
                 'legendary_cost': self.legendary_cost if (self.legendary_action and index == 0) else 0,
+                # Reaction-paid moves (Ready held move, reaction-step window)
+                # pay the reaction once, on the first segment — mirrors the
+                # legendary_cost index==0 pattern below.
+                'as_reaction': bool(self.as_reaction or self.reaction_move) and index == 0,
+                'reaction_move': bool(self.reaction_move),
                 'type': 'move',
                 'path': movement.movement,
                 'move_cost': movement_cost,
@@ -659,9 +690,30 @@ class MoveAction(Action):
                             battle=battle, session=session,
                         )
 
+                    # Reaction-paid moves (Ready held move, reaction-step
+                    # window) pay the reaction when they fire — mirrors
+                    # AttackAction.consume_resource's held-attack convention.
+                    # Only the first segment carries the cost (resolve stamps
+                    # as_reaction on index == 0), so it is spent exactly once.
+                    if item.get('as_reaction') and battle:
+                        battle.consume(item['source'], 'reaction')
+
+                    if item.get('reaction_move') and battle:
+                        # Reaction step window (Mantle of Inspiration and
+                        # friends): the open window closes when the step
+                        # fires. clear_step_window is idempotent, so a
+                        # multi-segment move notifies only on its first.
+                        from natural20.utils import reaction_steps
+                        reaction_steps.clear_step_window(battle, item['source'], notify=True)
+
                     if item.get('as_legendary_action'):
                         if battle and item.get('legendary_cost'):
                             battle.consume(item['source'], 'legendary_actions', item['legendary_cost'])
+                    elif item.get('reaction_move'):
+                        # The reaction paid for this step (consumed above);
+                        # the turn's movement pool is untouched — the step ran
+                        # on its own fresh full-speed budget.
+                        pass
                     elif item['as_dash'] and item['as_bonus_action']:
                         battle.entity_state_for(item['source'])['bonus_action'] -= 1
                     elif item['as_dash']:

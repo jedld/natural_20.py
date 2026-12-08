@@ -779,6 +779,14 @@ def default_resolver(state: ReadyActionState, event_name: str,
         if not path or len(path) < 2:
             _set_reason(state, 'held move has no valid path')
             return None
+        # MoveAction.can is deliberately NOT consulted here: this fires as
+        # the readier's reaction, outside their own turn, where the real
+        # gate is has_reaction() (checked by _dispatch_readied_actions
+        # before the resolver runs) and the movement budget is read from
+        # the readier's battle entity state inside MoveAction.resolve.
+        # Opportunity attacks still trigger inside resolve/apply via
+        # retrieve_opportunity_attacks — leaving an enemy's reach on the
+        # way out punishes the held move just like any other move.
         move_act = MoveAction(battle.session, owner, 'move')
         move_act.move_path = path
         move_act.as_reaction = True
