@@ -72,7 +72,9 @@ class AbsorbElementsTestCase(unittest.TestCase):
         item = {'source': self.attacker, 'attack_name': 'magic_missile', 'damage_type': 'force'}
         self.wizard.take_damage(6, battle=self.battle, damage_type='force',
                                 session=self.session, item=item)
-        self.assertTrue(self.wizard.has_reaction(self.battle))
+        # The Reaction was not spent (the 6 damage may knock the wizard out,
+        # and an Incapacitated creature's has_reaction() is False).
+        self.assertEqual(self.battle.entity_state_for(self.wizard)['reaction'], 1)
         self.assertEqual(self.wizard.hp(), start_hp - 6)
 
     def test_triggers_on_fire_damage_and_heals_triggering_hit(self):
@@ -102,8 +104,10 @@ class AbsorbElementsTestCase(unittest.TestCase):
         self.assertTrue(self.wizard.unconscious())
         self.assertEqual(self.wizard.hp(), 0)
         self.assertEqual(start_hp, 6)
-        # Reaction untouched: an incapacitated creature simply gets no window.
-        self.assertTrue(self.wizard.has_reaction(self.battle))
+        # Reaction untouched: an incapacitated creature simply gets no window
+        # (and has_reaction is False while it is Incapacitated).
+        self.assertFalse(self.wizard.has_reaction(self.battle))
+        self.assertEqual(self.battle.entity_state_for(self.wizard)['reaction'], 1)
         self.assertFalse(self.wizard.has_effect('resistance_override'))
 
     def _arm_absorb_elements(self, entity, damage_type='fire'):

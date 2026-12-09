@@ -389,14 +389,14 @@ def _run_battle(battle, max_rounds):
         elif current.incapacitated() and not current.dead():
             # Mirrors Battle.while_active: refresh the turn resources (a 2024
             # stunned creature keeps its Speed), zero the action budgets the
-            # condition removes, and emit the turn_skipped hook.
+            # condition removes, and emit the turn_skipped hook. The Reaction
+            # stays unspent; Entity.has_reaction refuses it while the
+            # creature is Incapacitated (SRD 5.2.1 pp. 10, 184).
             current.reset_turn(battle)
             _incap_state = battle.entity_state_for(current)
             if _incap_state is not None:
                 _incap_state['action'] = 0
                 _incap_state['bonus_action'] = 0
-                _incap_state['reaction'] = 0
-                _incap_state['reaction_spell'] = 0
             battle.event_manager.received_event({
                 'event': 'turn_skipped',
                 'target': current,

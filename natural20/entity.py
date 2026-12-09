@@ -2310,6 +2310,13 @@ class Entity(EntityStateEvaluator, Notable):
         if self.has_effect('slow') or 'slowed' in getattr(self, 'statuses', []):
             return False
 
+        # SRD 5.2.1 p. 184 (Incapacitated): "You can't take any action, Bonus
+        # Action, or Reaction." This covers Unconscious, Paralyzed, Stunned,
+        # Petrified and Sleep too, whenever the condition starts. The unspent
+        # Reaction itself stays: it is used up only when taken (p. 10).
+        if self.incapacitated():
+            return False
+
         # Turn Undead (SRD 5.1 "The turned creature can't take reactions";
         # 2024 Incapacitated): fear-table turn rider blocks all reactions.
         from natural20.utils.fear import blocked_from_reactions
