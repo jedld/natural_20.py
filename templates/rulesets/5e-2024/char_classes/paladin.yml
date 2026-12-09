@@ -3,8 +3,9 @@
 inherit: "@templates/char_classes/paladin.yml"
 # SRD 5.2.1 Paladin Features table, level 1: Lay On Hands, Spellcasting,
 # Weapon Mastery (spellcasting moved from level 2, two 1st-level slots at 1).
+# Divine Sense is no longer a level 1 feature: it is the Channel Divinity
+# option a level 3 Paladin starts with (p. 54), listed at level_3 below.
 class_features:
-  - divine_sense
   - lay_on_hands
   - spellcasting
   - weapon_mastery
@@ -25,11 +26,17 @@ progression:
     # Divine Smite is no longer a level 3 class feature in 2024: it is the
     # level 1 Paladin spell (prepared like any paladin spell); level 2's
     # paladins_smite keeps it always prepared plus one free cast per rest.
+    # SRD 5.2.1 p. 54: "You start with one such effect: Divine Sense".
     class_features:
       - channel_divinity
+      - divine_sense
       - sacred_oath
   level_5:
+    # SRD 5.2.1 pp. 53, 55: level 5 is Extra Attack and Faithful Steed. A
+    # progression list here replaces the base level's list, so Extra Attack
+    # must be repeated.
     class_features:
+      - extra_attack
       - faithful_steed
   level_9:
     class_features:
