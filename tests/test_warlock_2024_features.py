@@ -256,8 +256,10 @@ def test_eldritch_blast_push_choice_resolves(campaign, warlock):
     from natural20.spell.eldritch_blast_spell import EldritchBlastSpell
 
     battle_map, battle, (goblin,) = _eb_battle(campaign, warlock, [('goblin', 'g', 4)])
-    # The goblin survives all three casts (1d10+CHAgain per beam vs 7 HP).
-    goblin.attributes['hp'] = 100
+    # The goblin must survive all three casts: a dead goblin is not pushed.
+    # Nine beams of 1d10+5 deal at most 135 (with 100 HP it died in about a
+    # quarter of the runs, before the last push).
+    goblin.attributes['hp'] = 200
     props = campaign.load_spell('eldritch_blast')
     spell = EldritchBlastSpell(campaign, warlock, 'EldritchBlastSpell', props)
 
