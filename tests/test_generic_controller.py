@@ -85,6 +85,7 @@ class TestGenericController(unittest.TestCase):
         battle_map.move_to(fighter, 1, 2, battle)
         battle_map.move_to(ally, 1, 1, battle)
         fighter.deduct_item('healing_potion', 1)
+        ally.attributes['hp'] = 0  # downed: First Aid needs 0 Hit Points
         ally.make_unconscious()
 
         battle.start(combat_order=[fighter, ally])

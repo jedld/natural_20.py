@@ -25,6 +25,7 @@ class TestFirstAidAction(unittest.TestCase):
         self.fighter.reset_turn(self.battle)
         self.map.move_to(self.fighter, 1, 2, self.battle)
         self.map.move_to(self.rogue, 1, 1, self.battle)
+        self.rogue.attributes['hp'] = 0  # downed: First Aid needs 0 Hit Points
         self.rogue.make_unconscious()
 
     def test_can(self):
