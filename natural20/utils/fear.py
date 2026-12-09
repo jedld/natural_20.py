@@ -18,7 +18,11 @@ Rules implemented (SRD):
 
 The ``frightened`` status is kept in sync with the table so the VTT and
 controllers see it. Immunity (``immune_to_condition('frightened')``, which
-includes Aura of Courage) prevents the condition.
+includes Aura of Courage) prevents the condition. An entry with
+``'condition': False`` carries only Turn Undead riders (flee, no actions or
+Reactions): the 2024 Turn Undead still turns an Undead immune to the
+Frightened condition (SRD 5.2.1 p. 37), so such an entry gives no
+``frightened`` status, no disadvantage and no ban on moving closer.
 """
 
 from __future__ import annotations
@@ -35,11 +39,16 @@ def _table(entity):
     return table if isinstance(table, dict) else {}
 
 
+def _has_condition(info) -> bool:
+    """False for a riders-only entry (``'condition': False``)."""
+    return (info or {}).get('condition', True) is not False
+
+
 def _sync_status(entity):
     statuses = getattr(entity, 'statuses', None)
     if statuses is None:
         return
-    if _table(entity):
+    if any(_has_condition(info) for info in _table(entity).values()):
         if FRIGHTENED_STATUS not in statuses:
             statuses.append(FRIGHTENED_STATUS)
     elif FRIGHTENED_STATUS in statuses:
@@ -101,7 +110,7 @@ def drop_held_items(entity, source=None, reason=None):
 def apply_fear(target, source, save_dc=None, duration=None, ends_on_damage=False,
                action_limit=False, label=None, must_flee=False, drop_held=False,
                spends_turn_fleeing=False, no_dash=False, blocks_reaction=False,
-               end_if_source_incapacitated=False):
+               end_if_source_incapacitated=False, riders_if_immune=False):
     """Frighten ``target`` of ``source``. Returns True when the condition took hold.
 
     ``must_flee``: the creature must Dash away from ``source`` on its turns
@@ -115,12 +124,19 @@ def apply_fear(target, source, save_dc=None, duration=None, ends_on_damage=False
     Incapacitated condition leaves the flee as movement only.
     ``end_if_source_incapacitated``: the entry also ends while ``source`` has
     the Incapacitated condition (SRD 5.2.1 Turn Undead; dead sources are
-    already pruned for every entry)."""
+    already pruned for every entry).
+    ``riders_if_immune``: a target immune to the Frightened condition still
+    gets the entry, marked ``'condition': False``: the riders above apply,
+    the Frightened condition does not (SRD 5.2.1 Turn Undead, p. 37: the
+    effect gives Frightened *and* Incapacitated, and the creature tries to
+    move away)."""
     if target is None or source is None or target.dead():
         return False
-    if hasattr(target, 'immune_to_condition') and target.immune_to_condition(FRIGHTENED_STATUS, source=source):
+    immune = bool(hasattr(target, 'immune_to_condition')
+                  and target.immune_to_condition(FRIGHTENED_STATUS, source=source))
+    if immune and not riders_if_immune:
         return False
-    dropped = drop_held_items(target, source, reason=label) if drop_held else []
+    dropped = drop_held_items(target, source, reason=label) if drop_held and not immune else []
     save_type, dc = None, None
     if save_dc:
         save_type, _, dc = str(save_dc).partition(':')
@@ -145,10 +161,13 @@ def apply_fear(target, source, save_dc=None, duration=None, ends_on_damage=False
         table[source.entity_uid]['blocks_reaction'] = True
     if end_if_source_incapacitated:
         table[source.entity_uid]['end_if_source_incapacitated'] = True
+    if immune:
+        table[source.entity_uid]['condition'] = False
     target.attributes['frightened_by'] = table
     _sync_status(target)
-    _emit(target, {'source': source, 'target': target, 'event': 'frightened', 'label': label,
-                   'dropped': dropped})
+    if not immune:
+        _emit(target, {'source': source, 'target': target, 'event': 'frightened', 'label': label,
+                       'dropped': dropped})
     return True
 
 
@@ -189,9 +208,17 @@ def active_fear_sources(entity):
     return list(table.keys())
 
 
+def frightened_condition_sources(entity):
+    """UIDs of the active sources whose entry gives the Frightened condition
+    itself (riders-only entries excluded)."""
+    uids = active_fear_sources(entity)
+    table = _table(entity)
+    return [uid for uid in uids if _has_condition(table.get(uid))]
+
+
 def is_frightened_of(entity, source):
     uid = getattr(source, 'entity_uid', source)
-    return uid is not None and uid in active_fear_sources(entity)
+    return uid is not None and uid in frightened_condition_sources(entity)
 
 
 def fear_source_in_sight(entity, battle=None):
@@ -200,7 +227,7 @@ def fear_source_in_sight(entity, battle=None):
     Fear with no resolvable source (or no map to check) counts as in sight so
     the disadvantage still applies.
     """
-    uids = active_fear_sources(entity)
+    uids = frightened_condition_sources(entity)
     if not uids:
         return False
     battle_map = None
@@ -277,7 +304,7 @@ def flee_source(entity):
 def frightened_sources(entity):
     """Living, resolvable creatures ``entity`` is frightened of."""
     found = []
-    for uid in active_fear_sources(entity):
+    for uid in frightened_condition_sources(entity):
         source = _entity_by_uid(entity, uid)
         if source is not None and source is not entity and not source.dead():
             found.append(source)
