@@ -4752,12 +4752,15 @@ class Entity(EntityStateEvaluator, Notable):
         # The gate mirrors ``should_trigger_damage``: temporary HP absorbing
         # the whole hit still counts as being dealt damage, as for a
         # Concentration save (issue #34 Q2).
+        # Under 5e-2024 a Rebuke's damage opens the window too (SRD 5.2.1
+        # p. 140; see after_take_damage_hook).
+        from natural20.utils.attack_util import reaction_spell_damage_gated
         if (battle is not None
                 and should_trigger_damage
                 and self.conscious()
                 and attacker is not None
                 and attacker is not self
-                and not (item and item.get('source_spell') in ('hellish_rebuke', 'absorb_elements'))):
+                and not reaction_spell_damage_gated((item or {}).get('source_spell'), session)):
             try:
                 from natural20.utils.attack_util import after_take_damage_hook
                 hook_context = dict(item or {})
