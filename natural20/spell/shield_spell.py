@@ -80,11 +80,13 @@ class ShieldSpell(Spell):
             and not attack_roll.nat_20()
             and not attack_roll.nat_1()
         )
-        # Hoisted above the offer decision: the any-hit gate must exclude
-        # rolls Shield cannot flip. On a natural 20 the +5 AC changes nothing
-        # (20 + shield bonus still misses only if the DM fudges), so offering
-        # there can only burn the reaction and the 1st-level slot — the base
-        # deliberately skips those. ``blocks_attack`` also feeds the UI event.
+        # ``blocks_attack`` (the UI preview: would the +5 turn this hit into
+        # a miss?) is computed before the offer. The human any-hit offer is
+        # not narrowed by it: Shield's trigger is any hit (SRD 5.2.1 p. 161:
+        # "when you are hit by an attack roll") and its +5 AC lasts "until
+        # the start of your next turn", so a cast on a hit it cannot flip
+        # still guards against the next attacks. Whether that is worth the
+        # slot is the caster's choice; the AI keeps the near-miss window.
         blocks_attack_preview = (
             attack_roll is None
             or (
@@ -93,7 +95,7 @@ class ShieldSpell(Spell):
                 and attack_roll.result() < effective_ac + shield_bonus
             )
         )
-        if is_near_miss or (human_any_hit and is_hit and blocks_attack_preview):
+        if is_near_miss or (human_any_hit and is_hit):
 
             if ShieldSpell.is_active_on(entity):
                 return [[], False]
