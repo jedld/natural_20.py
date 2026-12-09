@@ -22,6 +22,7 @@ from natural20.actions.spell_action import SpellAction
 from natural20.battle import Battle
 from natural20.die_roll import DieRoll
 from natural20.event_manager import EventManager
+from natural20.generic_controller import GenericController
 from natural20.item_library.common import Ground
 from natural20.map import Map
 from natural20.player_character import PlayerCharacter
@@ -543,11 +544,16 @@ class AreaSpellTargetingTest(unittest.TestCase):
 
 
 class ShieldReactionGatingTest(unittest.TestCase):
-    """Shield must not be offered when the +5 cannot change the outcome
-    (issue 14: natural 20s hit anyway, natural 1s already missed)."""
+    """The AI must not be offered Shield when the +5 cannot change the
+    outcome (issue 14: natural 20s hit anyway, natural 1s already missed).
+    A human caster is offered it on any hit (SRD 5.2.1 p. 161); see
+    tests/test_shield_offer_on_any_hit.py."""
 
-    class AlwaysTake:
-        def __init__(self):
+    class AlwaysTake(GenericController):
+        """An AI controller (near-miss window) that always casts Shield."""
+
+        def __init__(self, session):
+            super().__init__(session)
             self.user = None
 
         def select_reaction(self, entity, battle, map, valid_actions, event):
@@ -571,7 +577,7 @@ class ShieldReactionGatingTest(unittest.TestCase):
         self.battle.add(self.skeleton, 'b', add_to_initiative=True)
         self.battle.start(combat_order=[self.skeleton, self.mage])
         self.mage.reset_turn(self.battle)
-        self.battle.set_controller_for(self.mage, self.AlwaysTake())
+        self.battle.set_controller_for(self.mage, self.AlwaysTake(self.session))
         self.ac = self.mage.armor_class()
 
     def _roll(self, face):
@@ -2063,8 +2069,11 @@ class ScorchingRaySequentialTest(unittest.TestCase):
     ray"). The Shield offer on a later ray therefore sees the target's
     post-damage HP / consciousness, and the combat log keeps ray order."""
 
-    class AlwaysTake:
-        def __init__(self):
+    class AlwaysTake(GenericController):
+        """An AI controller (near-miss window) that always casts Shield."""
+
+        def __init__(self, session):
+            super().__init__(session)
             self.user = None
 
         def select_reaction(self, entity, battle, map, valid_actions, event):
@@ -2091,7 +2100,7 @@ class ScorchingRaySequentialTest(unittest.TestCase):
         self.battle.add(self.foe, 'b', add_to_initiative=True)
         self.battle.start(combat_order=[self.wizard, self.foe])
         self.wizard.reset_turn(self.battle)
-        self.battle.set_controller_for(self.foe, self.AlwaysTake())
+        self.battle.set_controller_for(self.foe, self.AlwaysTake(self.session))
         self.ac = self.foe.armor_class()
         from natural20.spell.wizard_spells import ScorchingRaySpell
         self.spell = ScorchingRaySpell(self.session, self.wizard,
