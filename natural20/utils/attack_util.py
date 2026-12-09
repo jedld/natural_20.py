@@ -388,6 +388,16 @@ def _third_party_reaction_scan(battle, target, source, attack_roll, effective_ac
     return events
 
 
+def reaction_spell_damage_gated(source_spell, session):
+    """True when damage from ``source_spell`` (a reaction spell) must not open
+    another damage reaction. Under 5e-2024 a Rebuke's damage opens it (SRD
+    5.2.1 p. 140); Absorb Elements' damage, and 5e-2014, keep the gate."""
+    if source_spell not in ('hellish_rebuke', 'absorb_elements'):
+        return False
+    modern = getattr(getattr(session, 'ruleset', None), 'name', None) == '5e-2024'
+    return not (modern and source_spell == 'hellish_rebuke')
+
+
 def after_take_damage_hook(battle, target, attacker, damage_opts=None):
     """Trigger reaction-cost spells that fire when an entity takes damage.
 
@@ -409,8 +419,11 @@ def after_take_damage_hook(battle, target, attacker, damage_opts=None):
     if not target.conscious():
         return events
     # Damage that originates from the spell itself must not loop back into
-    # another reaction cast on the same hit.
-    if damage_opts.get('source_spell') in ('hellish_rebuke', 'absorb_elements'):
+    # another reaction cast on the same hit. 5e-2024 exempts Hellish Rebuke:
+    # SRD 5.2.1 p. 140 answers "taking damage from a creature", so the
+    # victim of a Rebuke may rebuke back, and one Reaction per round (p. 10)
+    # ends the chain.
+    if reaction_spell_damage_gated(damage_opts.get('source_spell'), target.session):
         return events
 
     if battle is not None and not target.has_reaction(battle):
