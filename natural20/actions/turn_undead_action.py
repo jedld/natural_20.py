@@ -8,18 +8,19 @@ cleric; it can't take reactions; for its action it can use only the Dash
 action or try to escape a restraint. (We track the status; enforcement is
 opportunistic: the status is applied and exposed to controllers/UI.)
 
-5e-2024 (SRD 5.2.1, p. 51): Each undead of the cleric's choice within 30 ft
-makes a Wisdom save. On a failed save it has the Frightened and
+5e-2024 (SRD 5.2.1, p. 37): Each undead of the cleric's choice within 30 ft
+(the hostile ones) makes a Wisdom save. On a failed save it has the Frightened and
 Incapacitated conditions for 1 minute; it tries to move as far from the
 cleric as it can on its turns. The effect ends early if the creature takes
 any damage, if the cleric has the Incapacitated condition, or if the cleric
 dies. Implemented through the source-linked fear table
 (``natural20/utils/fear.py``): Frightened + flee + ends-on-damage, plus the
 turn riders ``blocks_action`` (no Dash/Action — Incapacitated; movement-only
-flee) and ``blocks_reaction``, and ``end_if_source_incapacitated``. Undead
-immune to the Frightened condition shrug the whole effect off (the SRD
-grants the conditions, so immunity consumes it). 2024 has no Destroy Undead
-cap on this option (Sear Undead is a separate feature).
+flee) and ``blocks_reaction``, and ``end_if_source_incapacitated``. An
+Undead immune to the Frightened condition is still Incapacitated and still
+moves away: it gets the riders without the condition (``riders_if_immune``).
+2024 has no Destroy Undead cap on this option (Sear Undead is a separate
+feature).
 
 Cost: one Channel Divinity use.
 """
@@ -69,6 +70,9 @@ class TurnUndeadAction(Action):
             except Exception:
                 battle_map = None
 
+        ruleset = getattr(getattr(self.source, 'session', None), 'ruleset', None)
+        is_2024 = ruleset is not None and ruleset.name == '5e-2024'
+
         targets = []
         if battle_map is not None:
             for candidate in battle_map.entities_in_range(self.source, 30):
@@ -78,11 +82,13 @@ class TurnUndeadAction(Action):
                     continue
                 if not (hasattr(candidate, 'undead') and candidate.undead()):
                     continue
+                # SRD 5.2.1 p. 37: "Each Undead of your choice within 30
+                # feet": the cleric leaves its allies out.
+                if is_2024 and battle is not None and not battle.opposing(self.source, candidate):
+                    continue
                 targets.append(candidate)
 
         dc = self.source.spell_save_dc('wisdom')
-        ruleset = getattr(getattr(self.source, 'session', None), 'ruleset', None)
-        is_2024 = ruleset is not None and ruleset.name == '5e-2024'
         if hasattr(self.source, 'cleric_level') and not is_2024:
             # SRD 5.1 Destroy Undead cap. SRD 5.2.1 has no destroy option on
             # Turn Undead (the Cleric gets the separate Sear Undead instead).
@@ -147,9 +153,10 @@ class TurnUndeadAction(Action):
                 # reactions"); 2024 additionally forbids the Dash
                 # (Incapacitated: movement-only flee) and ends if the cleric
                 # is Incapacitated. Implemented through the source-linked
-                # fear table (natural20/utils/fear.py). Undead immune to the
-                # Frightened condition shrug the whole effect off, matching
-                # the SRD 5.2.1 wording that grants the conditions themselves.
+                # fear table (natural20/utils/fear.py). Under 2024 an Undead
+                # immune to the Frightened condition is still Incapacitated
+                # and still moves away (SRD 5.2.1 p. 37): it keeps the turn
+                # riders without the condition.
                 ruleset = getattr(getattr(source, 'session', None), 'ruleset', None)
                 is_2024 = ruleset is not None and ruleset.name == '5e-2024'
                 from natural20.utils import fear
@@ -161,6 +168,7 @@ class TurnUndeadAction(Action):
                     no_dash=is_2024,
                     blocks_reaction=True,
                     end_if_source_incapacitated=is_2024,
+                    riders_if_immune=is_2024,
                     duration=60,  # 1 minute, both editions
                     label='turn_undead',
                 )
