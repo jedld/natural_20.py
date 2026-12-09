@@ -888,12 +888,15 @@ Reported against the 2024 Warlock (Fiend) build. Regression tests:
   (`select_target` with `num` = beam count from level), each beam rolls
   its own attack and damage, and results feed the next beam — a target
   dropped by beam 1 is dead for beam 2, and a beam-1 Repelling Blast
-  push lands before later beams resolve. When a beam's target dies
-  before the beam lands (killed by an earlier beam or an interrupting
-  reaction), `EldritchBlastSpell.apply` re-aims it at the nearest living
-  opposing enemy the caster can see within range (no total cover),
-  makes a fresh attack roll (logged as `spell_ray_retarget`), and a hit
-  there deals normal damage and carries its own Repelling Blast push.
+  push lands before later beams resolve. `EldritchBlastSpell.resolve`
+  lands each beam's damage (`_apply_ray_damage_now`) and push before it
+  rolls the next beam, as Scorching Ray does (issue #28). When a beam's
+  target is dead by the time the beam is rolled (killed by an earlier
+  beam or an interrupting reaction), it re-aims at the nearest living
+  opposing enemy the caster can see within range (no total cover,
+  `_ray_retarget_candidate`), the attack is rolled there (logged as
+  `spell_ray_retarget`), and a hit deals normal damage and carries its
+  own Repelling Blast push.
 - **Repelling Blast push is optional** (Q4). With the invocation, the
   cast opens a push menu — Push 10 ft / Push 5 ft / No push
   (`select_choice`, `ai_first_only` so AI builds don't multiply every
