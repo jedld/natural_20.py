@@ -433,7 +433,7 @@ shortbow:
   name: Shortbow
   flavor_text: A compact bow suited to woods, rooftops, and tight corridors.
   proficiency_type:
-    - martial
+    - simple
   properties:
     - ammunition
     - ranged
