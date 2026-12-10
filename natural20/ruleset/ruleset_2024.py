@@ -34,6 +34,9 @@ class Ruleset2024(Ruleset2014):
     def two_weapon_fighting_model(self) -> str:
         return self._override("two_weapon_fighting_model", "attack_action_light")
 
+    def attack_weapon_swap_model(self) -> str:
+        return self._override("attack_weapon_swap_model", "per_attack")
+
     def surprise_model(self) -> str:
         return self._override("surprise_model", "initiative_disadvantage")
 

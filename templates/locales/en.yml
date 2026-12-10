@@ -4,6 +4,8 @@ en:
     arcane_recovery: Arcane Recovery for %{name}
     attack_action: '%{name} with %{weapon_name} -> Hit: %{mod} Dmg: %{dmg}'
     attack_action_throw: '%{name} with %{weapon_name} (Throw) -> Hit: %{mod} Dmg: %{dmg}'
+    attack_draws: '(draws %{weapon_name})'
+    attack_then_stows: '(then stows %{weapon_name})'
     dash: Dash
     dash_bonus: Bonus Action -> Dash
     disengage: Disengage
@@ -447,6 +449,10 @@ en:
       target_condition: The target doesn't meet this attack's requirements (e.g. it must be grappled, incapacitated, restrained or willing).
       target_creature_type: This attack can't affect that kind of creature.
       loading: This Loading weapon was already fired during this Attack action.
+      hands_full: Not enough free hands to draw this weapon.
+      one_weapon_swap: You can equip or unequip only one weapon with each attack.
+      no_object_interaction: Your free object interaction this turn is already used.
+      weapon_swap: You can only stow a weapon you are holding, with an attack of the Attack action.
   waive_opportunity_attack: Waive Opportunity Attack
   with_advantage: advantage
   with_disadvantage: disadvantage
