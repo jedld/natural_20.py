@@ -37,6 +37,8 @@ class AttackAction(Action):
         # of a creature; resolve() decides what, if anything, is there.
         self.target_square = None
         self.blind_attack = False
+        # Held weapon stowed after this attack (natural20/utils/weapon_swap.py).
+        self.stow_after = None
 
     def second_hand(self):
         return False
@@ -59,6 +61,7 @@ class AttackAction(Action):
             'legendary_action': bool(self.legendary_action),
             'grapple_instead': bool(self.grapple_instead),
             'target_square': list(self.target_square) if self.target_square else None,
+            'stow_after': self.stow_after,
         }
 
     @staticmethod
@@ -76,6 +79,7 @@ class AttackAction(Action):
         action.grapple_instead = bool(hash.get('grapple_instead'))
         square = hash.get('target_square')
         action.target_square = tuple(square) if square else None
+        action.stow_after = hash.get('stow_after')
         return action
 
     @staticmethod
@@ -134,6 +138,7 @@ class AttackAction(Action):
         action.advantage_mod = self.advantage_mod
         action.attack_roll = self.attack_roll
         action.target_square = self.target_square
+        action.stow_after = self.stow_after
         return action
 
     def __str__(self):
@@ -181,6 +186,12 @@ class AttackAction(Action):
             if masteries:
                 names = ", ".join(MASTERY_LABELS.get(m, m.title()) for m in masteries)
                 label = f"{label} [{names}]"
+            from natural20.utils.weapon_swap import weapon_to_draw
+            if weapon_to_draw(self):
+                label = f"{label} {self.t('action.attack_draws', weapon_name=weapon_name)}"
+            if self.stow_after:
+                stowed = self.session.load_weapon(self.stow_after) or {}
+                label = f"{label} {self.t('action.attack_then_stows', weapon_name=stowed.get('name', self.stow_after))}"
             return label
 
     def weapon_icon(self):
@@ -246,6 +257,10 @@ class AttackAction(Action):
         from natural20.utils.weapon_loading import action_blocked
         if action_blocked(self, battle):
             self.add_validation_issue('validation.attack.loading')
+        from natural20.utils.weapon_swap import swap_issue
+        swap_key = swap_issue(self, battle)
+        if swap_key:
+            self.add_validation_issue(swap_key)
         target = target if target is not None else self.target
         if target is None or not hasattr(target, 'entity_uid'):
             return
@@ -516,6 +531,9 @@ class AttackAction(Action):
             note_hew_trigger(battle, item)
         elif item['type'] == 'charge_rider':
             __class__._apply_charge_rider(battle, item, session)
+        elif item['type'] == 'attack_weapon_swap':
+            from natural20.utils.weapon_swap import apply_swap
+            apply_swap(battle, item, session)
         elif item['type'] == 'grapple_on_hit':
             target, source = item['target'], item['source']
             if not target.dead() and not target.immune_to_condition('grappled'):
@@ -896,6 +914,20 @@ class AttackAction(Action):
         return value
 
     def resolve(self, session, map, opts=None):
+        # Equipping and Unequipping Weapons (natural20/utils/weapon_swap.py):
+        # a carried weapon is drawn before the attack roll, a stowed one goes
+        # back into the inventory after the attack.
+        from natural20.utils.weapon_swap import draw_weapon, swap_item
+        drawn = draw_weapon(self)
+        if drawn:
+            self._drawn_weapon = drawn
+        self._resolve_attack(session, map, opts)
+        item = swap_item(self, (opts or {}).get('battle'), getattr(self, '_drawn_weapon', None))
+        if item is not None:
+            self.result.append(item)
+        return self
+
+    def _resolve_attack(self, session, map, opts=None):
         if opts is None:
             opts = {}
         self.result.clear()
@@ -1689,6 +1721,8 @@ class AttackAction(Action):
         }
         if self.grapple_instead:
             payload["grapple_instead"] = True
+        if self.stow_after:
+            payload["stow_after"] = self.stow_after
         return payload
 
 

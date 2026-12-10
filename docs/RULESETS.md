@@ -126,6 +126,24 @@ choose "release grapple on X (free)". The LLM sheet, the JEV state, and the LLM 
 (`movement_cost_ft`, reachable squares) include the doubled drag cost via
 `grapple_status_text` / `drag_cost_multiplier`.
 
+### Drawing and stowing weapons with an attack
+
+| | 2014 (SRD 5.1 p. 91) | 2024 (SRD 5.2.1 p. 177, Thrown p. 90) |
+|---|---|---|
+| **Allowance** | The turn's one free object interaction (`free_object_interaction`, shared with doors and pickups) | One equip or unequip with each attack of the Attack action |
+| **Draw a Thrown weapon to throw it** | Spends the free interaction | Part of the throw; the attack's unequip stays free |
+
+Hook: `Ruleset.attack_weapon_swap_model()` → `object_interaction` or `per_attack` (`natural20/utils/weapon_swap.py`).
+An Attack-action attack with a weapon that is carried at the top level of the inventory but not held draws it
+(`AttackAction.resolve` equips it before the roll); `AttackAction.stow_after` puts a held weapon back into the
+inventory after the attack (stowing stands in for sheathing and dropping). The drawn weapon must fit the free hands
+(`Entity.check_equip`). `PlayerCharacter` lists a draw attack (and a throw) for each carried weapon the hands can
+take, and an attack-then-stow for a held weapon only when stowing it makes room for a carried weapon that does not fit
+now. Opportunity, bonus-action and legendary attacks and NPC stat-block attacks never draw or stow. Not modelled:
+drawing a weapon you do not attack with, unequipping before an attack, equipping after one.
+Validation keys: `validation.attack.hands_full`, `one_weapon_swap`, `no_object_interaction`, `weapon_swap`.
+Tests: `tests/test_attack_weapon_swap.py`.
+
 ### Weapon Mastery (SRD 5.2)
 
 Gated by `Ruleset.weapon_mastery_enabled()` (on for `5e-2024`). Weapon properties live in [`templates/rulesets/5e-2024/items/weapons.yml`](../templates/rulesets/5e-2024/items/weapons.yml). Class feature overlays: Fighter (3 known at 1st), Barbarian / Paladin / Ranger / Rogue (2 at 1st).
