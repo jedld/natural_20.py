@@ -38,7 +38,7 @@ dagger:
     range: 20
     range_max: 60
   type: melee_attack
-  weight: 10
+  weight: 1
 quarterstaff:
   cost: 2sp
   damage: 1d6
@@ -79,7 +79,7 @@ sling:
   weight: 0
 dart:
   ammo: dart
-  cost: 2
+  cost: 5cp
   damage: 1d4
   damage_type: piercing
   meta:
@@ -176,7 +176,7 @@ handaxe:
     range: 20
     range_max: 60
   type: melee_attack
-  weight: 10
+  weight: 2
 javelin:
   cost: 5sp
   damage: 1d6
@@ -218,7 +218,7 @@ light_crossbow:
   range_max: 320
   subtype: weapon
   type: ranged_attack
-  weight: 2
+  weight: 5
 light_hammer:
   cost: 2
   damage: 1d4
@@ -315,14 +315,14 @@ scimitar:
   type: melee_attack
   weight: 3
 shortsword:
-  cost: 25
+  cost: 10
   damage: 1d6
   damage_type: piercing
   meta:
     noise_source: 5
     noise_target: 5
   modifiers: null
-  name: Scimitar
+  name: Shortsword
   proficiency_type:
     - martial
   properties:
@@ -331,7 +331,7 @@ shortsword:
   range: 5
   subtype: weapon
   type: melee_attack
-  weight: 3
+  weight: 2
 shortbow:
   ammo: arrows
   cost: 25
@@ -353,7 +353,7 @@ shortbow:
   type: ranged_attack
   weight: 2
 spear:
-  cost: 5sp
+  cost: 1
   damage: 1d6
   damage_2: 1d8
   damage_type: piercing
@@ -373,7 +373,7 @@ spear:
     range: 20
     range_max: 60
   type: melee_attack
-  weight: 2
+  weight: 3
 torch:
   cost: 0
   damage: 1
@@ -430,7 +430,7 @@ vicious_rapier:
   type: melee_attack
   weight: 2
 warhammer:
-  cost: 2
+  cost: 15
   damage: 1d8
   damage_2: 1d10
   damage_type: bludgeoning

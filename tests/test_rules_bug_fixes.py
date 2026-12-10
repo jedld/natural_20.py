@@ -1547,7 +1547,8 @@ class MissingSrdWeaponsTest(unittest.TestCase):
     EXPECTED = {
         'club': ('1d4', 'bludgeoning', 'simple'),
         'sickle': ('1d4', 'slashing', 'simple'),
-        'blowgun': ('1', 'piercing', 'simple'),
+        # SRD 5.1 p. 66, SRD 5.2.1 p. 91: Martial Ranged.
+        'blowgun': ('1', 'piercing', 'martial'),
         'flail': ('1d8', 'bludgeoning', 'martial'),
         'glaive': ('1d10', 'slashing', 'martial'),
         'greatsword': ('2d6', 'slashing', 'martial'),
