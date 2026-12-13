@@ -267,8 +267,14 @@ class MoveAction(Action):
             window = reaction_steps.step_window(self.source, battle) if battle is not None else None
             step_feet = (window or {}).get('feet') or self.source.speed()
             movement_budget = int(step_feet) // 5
+        elif self.as_reaction:
+            # Ready held move (SRD 5.2.1 p. 186: "you choose to move up to
+            # your Speed in response to it"): paid with the reaction, on a
+            # budget of the creature's Speed, whatever movement its own turn
+            # left over. The turn's movement pool stays untouched (apply).
+            movement_budget = (self.source.speed() // 5)
         elif self.as_dash:
-            movement_budget = (self.source.speed // 5)
+            movement_budget = (self.source.speed() // 5)
         else:
             movement_budget = (self.source.available_movement(battle) // 5)
 
@@ -442,6 +448,9 @@ class MoveAction(Action):
                 # legendary_cost index==0 pattern below.
                 'as_reaction': bool(self.as_reaction or self.reaction_move) and index == 0,
                 'reaction_move': bool(self.reaction_move),
+                # Every segment of a Ready held move: its Speed budget is not
+                # the turn's movement pool, so apply leaves the pool alone.
+                'held_move': bool(self.as_reaction and not self.reaction_move),
                 'type': 'move',
                 'path': movement.movement,
                 'move_cost': movement_cost,
@@ -722,10 +731,11 @@ class MoveAction(Action):
                     if item.get('as_legendary_action'):
                         if battle and item.get('legendary_cost'):
                             battle.consume(item['source'], 'legendary_actions', item['legendary_cost'])
-                    elif item.get('reaction_move'):
-                        # The reaction paid for this step (consumed above);
-                        # the turn's movement pool is untouched — the step ran
-                        # on its own fresh full-speed budget.
+                    elif item.get('reaction_move') or item.get('held_move'):
+                        # The reaction paid for this step or Ready held move
+                        # (consumed above); the turn's movement pool is
+                        # untouched — the move ran on its own fresh
+                        # full-speed budget.
                         pass
                     elif item['as_dash'] and item['as_bonus_action']:
                         battle.entity_state_for(item['source'])['bonus_action'] -= 1
