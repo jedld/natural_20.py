@@ -800,6 +800,11 @@ class EventManager:
             'second_wind': lambda event: self.output_logger.log(f"{self.show_name(event)} uses second wind to recover {event['value']}={event['value'].result()} hit points."),    
             'disengage': lambda event: self.output_logger.log(f"{self.show_name(event)} disengages."),
             'disarm': lambda event: self.output_logger.log(f"{self.show_name(event)} disarms {self.show_target_name(event)} of {event.get('item')}."),
+            'attack_weapon_swap': lambda event: self.output_logger.log(
+                f"{self.show_name(event)} "
+                + " and ".join(([f"draws {event['drawn']}"] if event.get('drawn') else [])
+                               + ([f"stows {event['stowed']}"] if event.get('stowed') else []))
+                + "."),
             'dropped_item': lambda event: self.output_logger.log(
                 f"{self.show_target_name(event)} drops the {event.get('item')} they were holding"
                 + (f" ({event['reason']})." if event.get('reason') else ".")),

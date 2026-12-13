@@ -1201,6 +1201,12 @@ class PlayerCharacter(Entity, Fighter, Rogue, Wizard, Cleric, Paladin, Warlock, 
           action.using = mode
           weapon_attacks.append(action)
 
+    # Equipping and Unequipping Weapons: draw a carried weapon, or stow a
+    # held one after the attack (natural20/utils/weapon_swap.py).
+    if not opportunity_attack and not second_weapon:
+      from natural20.utils.weapon_swap import swap_attack_variants
+      weapon_attacks += swap_attack_variants(self, session, battle, weapon_attacks, valid_weapon_types)
+
     if not second_weapon:
       unarmed_attack = AttackAction(session, self, 'attack')
       unarmed_attack.using = 'unarmed_attack'

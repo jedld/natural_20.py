@@ -67,6 +67,13 @@ class Ruleset(ABC):
         """``bonus_action`` (2014) or ``attack_action_light`` (2024)."""
         return self._override("two_weapon_fighting_model", "bonus_action")
 
+    def attack_weapon_swap_model(self) -> str:
+        """Drawing or stowing a weapon with an attack: ``object_interaction``
+        (2014: the turn's one free object interaction, SRD 5.1 p. 91) or
+        ``per_attack`` (2024: one equip or unequip with each attack of the
+        Attack action, SRD 5.2.1 p. 177). See natural20/utils/weapon_swap.py."""
+        return self._override("attack_weapon_swap_model", "object_interaction")
+
     def surprise_model(self) -> str:
         """``lose_turn`` (2014) or ``initiative_disadvantage`` (2024)."""
         return self._override("surprise_model", "lose_turn")
