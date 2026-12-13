@@ -128,13 +128,15 @@ class MagicWeaponSpell(Spell):
             return target
         effect = item['effect']
         duration = int(effect.properties.get('duration_seconds', 3600))
-        # SRD 5e-2024 Magic Weapon: "The spell ends early if you cast it
-        # again." Drop any earlier Magic Weapon enhancement on this target so
-        # recasting replaces it instead of stacking.
-        for entry in list(getattr(target, 'casted_effects', []) or []):
+        # SRD 5.2.1 p. 147 Magic Weapon: "The spell ends early if you cast
+        # it again." The earlier casting is the caster's, wherever it went:
+        # end the Magic Weapon in the caster's casted_effects (on any
+        # weapon), not the ones in the target's list, which are the
+        # target's own castings.
+        for entry in list(getattr(source, 'casted_effects', []) or []):
             prior = entry.get('effect')
-            if isinstance(prior, MagicWeaponSpell):
-                target.remove_effect(prior)
+            if isinstance(prior, MagicWeaponSpell) and prior is not effect:
+                source.dismiss_effect(prior)
         if effect.properties.get('concentration'):
             if battle is not None and hasattr(battle, 'start_concentration'):
                 battle.start_concentration(source, effect)

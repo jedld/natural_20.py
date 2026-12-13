@@ -192,6 +192,14 @@ class SleepSpell(Spell):
         return target
 
     def dismiss(self, entity, _descriptor=None, opts=None):
+        # Called once per removed entry. The caster's own casted_effects
+        # entry (no 'handler', unlike the sleeper's register_effect entries)
+        # is bookkeeping only: when it goes (the minute runs out, the spell
+        # is dismissed), the caster's own conditions stay. A caster at 0 HP
+        # keeps its Unconscious.
+        if (entity is self.source and _descriptor is not None
+                and 'handler' not in _descriptor):
+            return
         for status in ('sleep', 'unconscious'):
             if status in getattr(entity, 'statuses', []):
                 entity.statuses.remove(status)
