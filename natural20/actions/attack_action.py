@@ -1206,14 +1206,18 @@ class AttackAction(Action):
                                      entity=self.source, battle=battle)
                 damage += extra
 
-            if self.source.class_feature('great_weapon_fighting') and (weapon.get('properties') and 'two_handed' in weapon['properties'] or (weapon.get('properties') and 'versatile' in weapon['properties'] and self.source.used_hand_slots <= 1.0)):
+            # Great Weapon Fighting: melee weapons only (crossbows and bows
+            # are Two-Handed too).
+            if (self.source.class_feature('great_weapon_fighting')
+                    and weapon.get('type') == 'melee_attack'
+                    and (weapon.get('properties') and 'two_handed' in weapon['properties'] or (weapon.get('properties') and 'versatile' in weapon['properties'] and self.source.used_hand_slots() <= 1.0))):
                 for i, roll in enumerate(damage.rolls):
                     if roll in [1, 2]:
                         r = DieRoll.roll(f"1d{damage.die_sides}", description='dice_roll.great_weapon_fighting_reroll',
                                             entity=self.source, battle=battle)
                         battle.session.log_event({'roll': r, 'prev_roll': roll,
                                                 'source': self.source, 'event': 'great_weapon_fighting_roll'})
-                        damage.rolls[i] = r.result
+                        damage.rolls[i] = r.result()
 
             damage = self.check_weapon_bonuses(battle, weapon, damage, attack_roll)
 
