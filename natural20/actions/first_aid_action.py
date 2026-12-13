@@ -32,7 +32,12 @@ class FirstAidAction(Action):
                 continue
             if not battle_map.can_see(entity, entity_pos):
                 continue
-            if entity_pos.unconscious() and not entity_pos.stable() and not entity_pos.dead():
+            # SRD 5.2.1 p. 18 (Stabilizing a Character): "You can take the
+            # Help action to try to stabilize a creature with 0 Hit Points".
+            # An Unconscious creature that still has Hit Points (asleep from
+            # Sleep) is not dying: there is nothing to stabilize.
+            if (entity_pos.unconscious() and entity_pos.hp() <= 0
+                    and not entity_pos.stable() and not entity_pos.dead()):
                 entities.append(entity_pos)
         return entities
 

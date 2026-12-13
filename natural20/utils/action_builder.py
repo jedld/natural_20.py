@@ -112,9 +112,12 @@ def acquire_targets(param, entity, battle, map=None):
 
     if "unconscious_targets" in target_types:
         if battle:
+            # SRD 5.2.1 p. 18: First Aid stabilizes "a creature with 0 Hit
+            # Points", not a sleeper (see FirstAidAction.unconscious_targets).
             unconscious_targets = [
                 target for target in battle.entities.keys()
-                if target.unconscious() and not target.stable() and not target.dead()
+                if target.unconscious() and target.hp() <= 0
+                and not target.stable() and not target.dead()
             ]
         else:
             unconscious_targets = []
