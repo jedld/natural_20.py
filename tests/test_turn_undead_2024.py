@@ -116,12 +116,17 @@ def test_source_incapacitation_and_death_end_the_effect():
     assert fear_util.active_fear_sources(skeleton) == []
 
 
-def test_frightened_immunity_negates_the_turn():
+def test_frightened_immunity_keeps_the_turn_without_the_condition():
+    # SRD 5.2.1 p. 37: the turn gives Frightened *and* Incapacitated, and the
+    # creature tries to move away. Immunity removes only the Frightened part.
     session, battle, cleric, skeleton = _setup("5e-2024")
     skeleton.condition_immunities = list(skeleton.condition_immunities) + ['frightened']
     _turn(battle, cleric, skeleton)
     assert 'frightened' not in skeleton.statuses
-    assert fear_util._table(skeleton) == {}
+    entry = fear_util._table(skeleton).get(cleric.entity_uid)
+    assert entry is not None and entry.get('condition') is False
+    assert fear_util.turn_spent_fleeing(skeleton)
+    assert not skeleton.has_reaction(battle)
 
 
 def test_controller_turn_riders():
