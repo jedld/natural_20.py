@@ -173,6 +173,23 @@ def target_advantage_condition(session, source, target, weapon, battle=None, sou
     advantage_ctr -= 1 if disadvantages else 0
     return [advantage_ctr, [advantages, disadvantages]]
 
+
+def _attacker_within_5ft(battle, source, target, source_pos=None):
+    """Whether ``source`` attacks ``target`` from within 5 feet.
+
+    None when there is no battle map to measure on, or when one of the two
+    is not on it.
+    """
+    attack_map = battle.map_for(source) if battle is not None else None
+    if attack_map is None:
+        return None
+    try:
+        squares = attack_map.distance(source, target, entity_1_pos=source_pos)
+    except ValueError:
+        return None
+    return squares * attack_map.feet_per_grid <= 5
+
+
 def compute_advantages_and_disadvantages(session, source, target, weapon,
                                          battle=None, source_pos=None,
                                          overrides=None, thrown=False,
@@ -255,6 +272,12 @@ def compute_advantages_and_disadvantages(session, source, target, weapon,
         advantage.append('target_paralyzed')
     elif 'stunned' in (getattr(target, 'statuses', None) or []):
         advantage.append('target_stunned')
+    # SRD 5.2.1 Petrified (p. 186) and Unconscious (p. 191), as in SRD 5.1:
+    # "Attack rolls against you have Advantage."
+    if 'petrified' in (getattr(target, 'statuses', None) or []):
+        advantage.append('target_petrified')
+    if getattr(target, 'unconscious', lambda: False)():
+        advantage.append('target_unconscious')
 
     if target.poisoned():
         disadvantage.append('target_poisoned')
@@ -268,17 +291,26 @@ def compute_advantages_and_disadvantages(session, source, target, weapon,
 
     weapon_type = (weapon.get('type') or '') if isinstance(weapon, dict) else ''
     # Ranged/melee spell attacks take the same modifiers as weapon attacks
-    # (SRD: disadvantage on a ranged attack within 5 ft of a hostile, ranged
-    # attacks against prone targets at disadvantage, melee attacks against
-    # prone targets at advantage).
+    # (SRD: disadvantage on a ranged attack within 5 ft of a hostile).
     is_melee_attack = (not thrown) and weapon_type in ('melee_attack', 'melee_spell_attack')
     is_ranged_attack = thrown or weapon_type in ('ranged_attack', 'ranged_spell_attack')
 
-    if weapon and is_melee_attack and target.prone():
-        advantage.append('target_is_prone')
-
-    if weapon and is_ranged_attack:
-        if target.prone():
+    if target.prone():
+        # SRD 5.2.1 Prone (p. 186), as in SRD 5.1: "An attack roll against you
+        # has Advantage if the attacker is within 5 feet of you. Otherwise,
+        # that attack roll has Disadvantage." Distance decides, not the attack
+        # type: a ranged attack from 5 ft has Advantage, a reach attack from
+        # 10 ft has Disadvantage.
+        within_5ft = _attacker_within_5ft(battle, source, target, source_pos)
+        if within_5ft is None:
+            # No map to measure on: fall back to the attack type.
+            if weapon and is_melee_attack:
+                advantage.append('target_is_prone')
+            elif weapon and is_ranged_attack:
+                disadvantage.append('target_is_prone_range')
+        elif within_5ft:
+            advantage.append('target_is_prone')
+        else:
             disadvantage.append('target_is_prone_range')
 
     if battle:
