@@ -43,7 +43,7 @@ Missing overlay files fall back to 2014 templates (with no hard error).
 
 **Item tables are edition-split.** `templates/items/weapons.yml` is kept exactly
 SRD 5.1 (2014) — e.g. dagger 1 lb., spear 3 lb., warhammer 2 lb., lance 1d12,
-trident/war_pick without Versatile (SRD 5.1 pp. 65-66). Every SRD 5.2.1 item
+war_pick without Versatile, trident 1d6 with Versatile (1d8) (SRD 5.1 pp. 65-66). Every SRD 5.2.1 item
 difference goes in the overlay files `templates/rulesets/5e-2024/items/weapons.yml`
 / `equipment.yml` as a delta only: masteries, stat changes (warhammer 5 lb.,
 lance 1d10 Heavy/Two-Handed, trident 1d8/1d10 Versatile, war_pick Versatile

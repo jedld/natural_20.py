@@ -78,12 +78,14 @@ def test_morningstar_has_no_versatile_in_2014(session_2014):
     assert morningstar.get('damage_2') is None
 
 
-def test_trident_is_plain_thrown_in_2014(session_2014):
-    # SRD 5.1 p. 66: Trident 1d6 piercing, thrown (range 20/60), 4 lb.
+def test_trident_2014(session_2014):
+    # SRD 5.1 p. 66: Trident (Martial) 1d6 piercing, thrown (range 20/60),
+    # versatile (1d8), 4 lb.
     trident = session_2014.load_thing('trident')
     assert trident.get('damage') == '1d6'
-    assert trident.get('damage_2') is None
-    assert 'versatile' not in (trident.get('properties') or [])
+    assert trident.get('damage_2') == '1d8'
+    assert set(trident.get('properties') or []) == {'thrown', 'versatile'}
+    assert trident.get('proficiency_type') == ['martial']
     assert trident.get('weight') == 4
 
 
@@ -143,3 +145,60 @@ def test_firearms_2024_only(session_2024):
 
     bullets = session_2024.load_thing('bullets')
     assert bullets.get('type') == 'ammunition'
+
+
+# --- Values both editions share (SRD 5.1 pp. 65-66, SRD 5.2.1 p. 91) --------
+
+SRD_COSTS_GP = {
+    'spear': 1, 'dart': 0.05, 'shortsword': 10, 'warhammer': 15,
+    'blowgun': 10, 'heavy_crossbow': 50,
+}
+
+
+@pytest.mark.parametrize('ruleset', ['2014', '2024'])
+def test_shared_weapon_table_values(request, ruleset):
+    from natural20.utils.merchant import parse_item_cost
+    session = request.getfixturevalue(f'session_{ruleset}')
+    for key, gp in SRD_COSTS_GP.items():
+        assert parse_item_cost(session.load_thing(key).get('cost')) == pytest.approx(gp), key
+    # Trident and Blowgun are Martial weapons.
+    for key in ('trident', 'blowgun'):
+        assert session.load_thing(key).get('proficiency_type') == ['martial'], key
+    # Halberd: Heavy, Reach, Two-Handed.
+    assert set(session.load_thing('halberd').get('properties') or []) == {'heavy', 'reach', 'two_handed'}
+    assert session.load_thing('shortsword').get('name') == 'Shortsword'
+
+
+def test_fixture_weapon_table_values():
+    """tests/fixtures/items/weapons.yml carries the same SRD values."""
+    from natural20.utils.merchant import parse_item_cost
+    session = Session(root_path='tests/fixtures', event_manager=EventManager())
+    for key, gp in SRD_COSTS_GP.items():
+        assert parse_item_cost(session.load_thing(key).get('cost')) == pytest.approx(gp), key
+    weights = {'dagger': 1, 'handaxe': 2, 'spear': 3, 'light_crossbow': 5, 'shortsword': 2}
+    for key, weight in weights.items():
+        assert session.load_thing(key).get('weight') == weight, key
+    trident = session.load_thing('trident')
+    assert trident.get('proficiency_type') == ['martial']
+    assert trident.get('damage_2') == '1d8'
+    assert session.load_thing('shortsword').get('name') == 'Shortsword'
+
+
+def test_simple_weapon_proficiency_excludes_trident_and_blowgun():
+    from natural20.player_character import PlayerCharacter
+    session = Session(root_path='tests/fixtures', event_manager=EventManager())
+    cleric = PlayerCharacter.load(session, 'dwarf_cleric.yml')  # Simple weapons only
+    assert cleric.proficient_with_weapon('spear')
+    assert not cleric.proficient_with_weapon('trident')
+    assert not cleric.proficient_with_weapon('blowgun')
+
+
+def test_shortsword_proficiency_by_name():
+    # Rogues and bards list the shortsword by name; the entry was named
+    # "Scimitar", so the name lookup missed it.
+    from natural20.player_character import PlayerCharacter
+    session = Session(root_path='tests/fixtures', event_manager=EventManager())
+    rogue = PlayerCharacter.load(session, 'elf_rogue.yml')
+    profs = rogue.weapon_proficiencies()
+    assert 'shortsword' in profs and 'martial' not in profs
+    assert rogue.proficient_with_weapon('shortsword')
