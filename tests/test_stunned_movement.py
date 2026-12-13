@@ -160,7 +160,10 @@ class IncapacitatedTurnTest(unittest.TestCase):
         state = battle.entity_state_for(fighter)
         self.assertEqual(state['action'], 0)
         self.assertEqual(state['bonus_action'], 0)
-        self.assertEqual(state['reaction'], 0)
+        # No Reaction while Stunned (p. 184), but the Reaction is not spent
+        # (p. 10): it comes back if the condition ends before the next turn.
+        self.assertFalse(fighter.has_reaction(battle))
+        self.assertEqual(state['reaction'], 1)
         # reset_turn ran: movement budget equals the creature's Speed.
         self.assertEqual(state['movement'], fighter.speed())
 

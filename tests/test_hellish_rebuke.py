@@ -187,8 +187,10 @@ class TestHellishRebuke(unittest.TestCase):
                                  session=self.session, item=item)
         self.assertTrue(self.warlock.unconscious())
         self.assertEqual(self.warlock.hp(), 0)
-        # The reaction was never spent and no Rebuke fire landed on the attacker.
-        self.assertTrue(self.warlock.has_reaction(self.battle))
+        # The reaction was never spent (has_reaction is False only because the
+        # warlock is Incapacitated) and no Rebuke fire landed on the attacker.
+        self.assertFalse(self.warlock.has_reaction(self.battle))
+        self.assertEqual(self.battle.entity_state_for(self.warlock)['reaction'], 1)
         self.assertEqual(attacker.hp(), attacker_start_hp)
 
     def test_rebuke_still_fires_when_the_hit_leaves_one_hp(self):

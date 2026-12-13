@@ -1364,13 +1364,16 @@ class Battle():
                 # (mirroring the webapp's ai_loop call here): a 2024 stunned
                 # creature keeps its Speed and walks, while the zero-speed
                 # conditions come out of MoveAction with a 0 budget.
+                # The Reaction is not zeroed: Entity.has_reaction refuses it
+                # while the creature is Incapacitated (p. 184), and a
+                # Reaction is spent only when taken (p. 10). A creature that
+                # recovers before its next turn (a save at the end of this
+                # turn, healing from 0 HP) can react again.
                 current.reset_turn(self)
                 _incap_state = self.entity_state_for(current)
                 if _incap_state is not None:
                     _incap_state['action'] = 0
                     _incap_state['bonus_action'] = 0
-                    _incap_state['reaction'] = 0
-                    _incap_state['reaction_spell'] = 0
                 self.event_manager.received_event({
                     'event': 'turn_skipped',
                     'target': current,
