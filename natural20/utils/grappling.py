@@ -113,6 +113,23 @@ def prune_invalid_grapples(entity, battle=None) -> List:
     return released
 
 
+def end_grapples_after_forced_move(entity, battle=None) -> List:
+    """End the grapples a forced move (shove, Thunderwave, Repelling Blast)
+    carried out of range, at once.
+
+    SRD 5.2.1 p. 182 (Grappled): the condition ends "if the distance between
+    the Grappled target and the grappler exceeds the grapple's range", so it
+    should not wait for ``Battle.start_turn``'s prune. Checks the grapples the
+    moved creature holds and the ones holding it. Returns released targets.
+    """
+    if battle is None:
+        return []
+    released = prune_invalid_grapples(entity, battle)
+    for grappler in list(getattr(entity, 'grapples', None) or []):
+        released.extend(prune_invalid_grapples(grappler, battle))
+    return released
+
+
 def ai_release_candidates(entity, battle) -> List:
     """Held creatures a combat AI has no reason to keep holding.
 

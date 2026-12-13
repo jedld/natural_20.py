@@ -1072,8 +1072,10 @@ class Map(SerializableObject):
         # A stack transition (shaft / trapdoor / descent edge) moved the
         # creature to another map: its floor heights are not comparable, and
         # that path resolves its own falls.
+        from natural20.utils.grappling import end_grapples_after_forced_move
         try:
             if entity not in self.entities:
+                end_grapples_after_forced_move(entity, battle)
                 return moved
         except Exception:
             return moved
@@ -1081,6 +1083,7 @@ class Map(SerializableObject):
         forced_move_fall(self, entity, from_sq, (int(pos_x), int(pos_y)),
                          battle=battle, session=self.session, source=source,
                          cause=cause)
+        end_grapples_after_forced_move(entity, battle)
         return moved
 
     def place_at_spawn_point(self, position, entity, token=None, battle=None):
