@@ -110,10 +110,33 @@ class EldritchBlastSpell(AttackSpell):
         # invocation's full distance) narrows Repelling Blast per hit.
         push_choice_ft = getattr(spell_action, 'push_choice_ft', None)
 
+        # Issue #34 Q3: beams resolve beam-after-beam like Scorching Ray's
+        # rays (issue #28). SRD 5.2.1 p. 127: "Make a separate attack roll
+        # for each beam." Each beam's damage and Repelling Blast push land
+        # before the next beam is rolled, so a later beam sees the target
+        # pushed away (range, cover, a hostile no longer within 5 ft) or
+        # dropped, and a beam whose target an earlier beam killed re-aims at
+        # the nearest living enemy before it is rolled.
+        from natural20.spell.wizard_spells import _apply_ray_damage_now, _ray_retarget_candidate
+        from natural20.utils.class_mechanics import apply_spell_roll_bonuses
+        sequential = battle is not None
+        battle_map = _battle_map
+        if battle_map is None and battle is not None:
+            battle_map = battle.map_for(entity)
+
         result = []
 
         # Resolve each beam separately
         for i, target in enumerate(targets[:num_beams]):
+            from_name = None
+            if (sequential and battle_map is not None and target is not entity
+                    and hasattr(target, 'dead') and target.dead()):
+                replacement = _ray_retarget_candidate(
+                    entity, target, battle, battle_map, self.properties.get('range', 120))
+                if replacement is not None:
+                    from_name = getattr(target, 'name', None)
+                    target = replacement
+
             hit, attack_roll, advantage_mod, cover_ac_adjustments, adv_info, events = evaluate_spell_attack(
                 self.session, entity, target, self.properties, battle=battle,
                 opts={"action": spell_action, "attack_index": i}
@@ -122,9 +145,22 @@ class EldritchBlastSpell(AttackSpell):
             for event in events:
                 result.append(event)
 
+            if from_name is not None:
+                retarget_event = {
+                    'type': 'spell_ray_retarget',
+                    'event': 'spell_ray_retarget',
+                    'source': entity,
+                    'target': target,
+                    'attack_name': 'eldritch_blast',
+                    'from_target_name': from_name,
+                    'roll': attack_roll,
+                }
+                self.session.event_manager.received_event(retarget_event)
+                result.append(retarget_event)
+
             if hit:
                 damage_roll = self._damage(battle, crit=spell_attack_is_critical(attack_roll, entity, target, battle))
-                result.append({
+                item = {
                     "source": entity,
                     "target": target,
                     "attack_name": "eldritch_blast",
@@ -140,12 +176,21 @@ class EldritchBlastSpell(AttackSpell):
                     "effect": self,
                     "action": spell_action,
                     "beam": i + 1
-                })
+                }
+                if sequential:
+                    # Rolled against the target as it stands now: no
+                    # commit-time re-aim. Land it before the next beam.
+                    item['_beam_retargeted'] = True
+                    apply_spell_roll_bonuses(entity, self.properties, [item], battle)
+                    _apply_ray_damage_now(item, battle)
+                result.append(item)
                 push = self._push_item(entity, target, battle, _battle_map, push_choice_ft)
                 if push:
+                    if sequential:
+                        EldritchBlastSpell._land_push(battle, push, self.session)
                     result.append(push)
             else:
-                result.append({
+                miss = {
                     "type": "spell_miss",
                     "source": entity,
                     "target": target,
@@ -160,7 +205,10 @@ class EldritchBlastSpell(AttackSpell):
                     "effect": self,
                     "action": spell_action,
                     "beam": i + 1
-                })
+                }
+                if sequential:
+                    miss['_beam_retargeted'] = True
+                result.append(miss)
 
         return result
 
@@ -194,6 +242,32 @@ class EldritchBlastSpell(AttackSpell):
         }
 
     @staticmethod
+    def _land_push(battle, item, session):
+        """Shove the target for one Repelling Blast hit. Each push item lands
+        once: at resolve when the beams resolve beam-after-beam, otherwise
+        at commit."""
+        if item.get('_push_applied'):
+            return None
+        item['_push_applied'] = True
+        source, target, battle_map = item['source'], item['target'], item.get('map')
+        if target is None or battle_map is None or target.dead():
+            return None
+        try:
+            src = battle_map.position_of(source)
+            push_to = target.push_from(battle_map, src[0], src[1], distance=int(item['distance']))
+        except Exception:
+            return None
+        if push_to is None or tuple(push_to) == tuple(battle_map.position_of(target)):
+            return None
+        battle_map.forced_move_to(target, push_to[0], push_to[1], battle,
+                                  source=source, cause='is repelled')
+        session.event_manager.received_event({
+            'event': 'forced_push', 'source': source, 'target': target,
+            'distance': int(item['distance']), 'position': list(push_to),
+        })
+        return target
+
+    @staticmethod
     def apply(battle, item, session=None):
         if battle is None:
             return None
@@ -203,23 +277,7 @@ class EldritchBlastSpell(AttackSpell):
             return None
         item_type = item.get('type')
         if item_type == 'cantrip_push':
-            source, target, battle_map = item['source'], item['target'], item.get('map')
-            if target is None or battle_map is None or target.dead():
-                return None
-            try:
-                src = battle_map.position_of(source)
-                push_to = target.push_from(battle_map, src[0], src[1], distance=int(item['distance']))
-            except Exception:
-                return None
-            if push_to is None or tuple(push_to) == tuple(battle_map.position_of(target)):
-                return None
-            battle_map.forced_move_to(target, push_to[0], push_to[1], battle,
-                                      source=source, cause='is repelled')
-            session.event_manager.received_event({
-                'event': 'forced_push', 'source': source, 'target': target,
-                'distance': int(item['distance']), 'position': list(push_to),
-            })
-            return target
+            return EldritchBlastSpell._land_push(battle, item, session)
         if item_type not in ('spell_damage', 'spell_miss'):
             return None
         # Issue #34 Q3: beams resolve like Scorching Ray's rays — the target
@@ -228,6 +286,8 @@ class EldritchBlastSpell(AttackSpell):
         # that beam should not be wasted on a corpse. It re-aims at the
         # nearest living enemy the caster can see within range and makes a
         # fresh attack roll; the retarget is logged so the DM can follow it.
+        # Beams resolved in a battle already re-aimed in ``resolve`` (they
+        # carry ``_beam_retargeted``); this pass covers the others.
         if item.get('beam') is None or item.get('_beam_retargeted'):
             return None
         caster = item.get('source')
