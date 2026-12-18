@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import heapq
-import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from natural20.ai.path_compute import MAX_DISTANCE, PathCompute
@@ -137,7 +136,7 @@ def build_pathfinding_snapshot(
                     bx, by = x, y + dy
                     adj1 = pc._cached_passable(ax, ay, (x, y), allow_squeeze)
                     adj2 = pc._cached_passable(bx, by, (x, y), allow_squeeze)
-                    return adj1 or adj2
+                    return adj1 and adj2
 
                 if _diag_clear(False) and pc._cached_passable(nx, ny, (x, y), False):
                     pn |= 1 << di
@@ -244,12 +243,10 @@ class SnapshotPathCompute:
             cost += 1.0
         if src:
             cost += self._elevation_climb_cost(src, x, y)
-            if src[0] != x and src[1] != y:
-                cost += 0.1
         return cost
 
     def _heuristic(self, cx: int, cy: int, dx: int, dy: int) -> float:
-        return math.sqrt((cx - dx) ** 2 + (cy - dy) ** 2)
+        return max(abs(cx - dx), abs(cy - dy))
 
     def _diagonal_clear(self, x: int, y: int, dx: int, dy: int, allow_squeeze: bool,
                         door_navigation: bool) -> bool:
@@ -267,7 +264,7 @@ class SnapshotPathCompute:
                 adj1 = True
             if not adj2 and self._is_door(bx, by):
                 adj2 = True
-        return adj1 or adj2
+        return adj1 and adj2
 
     def _get_neighbors(self, x: int, y: int, door_navigation: bool = False):
         neighbors = []

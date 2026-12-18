@@ -100,6 +100,10 @@ class Ruleset2024(Ruleset2014):
     def squeeze_attack_modifiers(self) -> bool:
         return bool(self._override("squeeze_attack_modifiers", False))
 
+    def ally_or_tiny_ignores_difficult_terrain(self) -> bool:
+        # SRD 5.2.1 Difficult Terrain: "A creature that isn't Tiny or your ally".
+        return bool(self._override("ally_or_tiny_ignores_difficult_terrain", True))
+
     def shield_ac_bonus(self) -> int:
         return int(self._override("shield_ac_bonus", 5))  # SRD 5.2.1 p. 161: still +5
 

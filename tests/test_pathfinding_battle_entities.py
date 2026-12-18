@@ -4,6 +4,7 @@ import unittest
 from types import SimpleNamespace
 
 from natural20.ai.path_compute import PathCompute
+from natural20.battle import Battle
 from natural20.ai.pathfinding_cost_map import (
     build_pathfinding_snapshot,
     compute_path_from_snapshot,
@@ -43,18 +44,23 @@ class TestPathfindingBattleEntities(unittest.TestCase):
         self.assertTrue(snapshot['blocked'][idx], "Goblin tile should be blocked")
 
     def test_pathcompute_avoids_enemy(self):
-        """PathCompute with battle should avoid enemy positions."""
-        battle_map = Map(self.session, 'path_finding_test')
-        goblin = self.session.npc('goblin')
-        battle_map.add(goblin, 3, 0)
+        """PathCompute with a battle goes around an enemy instead of through it.
 
-        # The fighter is at (0, 0), goblin at (3, 0)
-        # Path from (0, 0) to (4, 0) should go around goblin
-        pc = PathCompute(None, battle_map, self.fighter)
-        path = pc.compute_path(0, 0, 4, 0)
-        # The path should not include (3, 0)
+        The route has to be a legal one: on path_finding_test the only way
+        past a creature on the top row was a diagonal that clips the wall
+        at (4, 1), which the corner rule now rejects.
+        """
+        row = "." * 8
+        battle_map = Map(self.session, None, name="open", properties={"map": {"base": [row] * 5}})
+        goblin = self.session.npc('goblin')
+        battle = Battle(self.session, battle_map)
+        battle.add(self.fighter, 'a', position=(0, 2))
+        battle.add(goblin, 'b', position=(3, 2))
+        battle.start(combat_order=[self.fighter, goblin])
+        pc = PathCompute(battle, battle_map, self.fighter)
+        path = pc.compute_path(0, 2, 6, 2)
         self.assertIsNotNone(path, "Path should exist")
-        self.assertNotIn((3, 0), path, "Path should not go through goblin")
+        self.assertNotIn((3, 2), path, "Path should not go through goblin")
 
     def test_snapshot_path_avoids_enemy(self):
         """Snapshot-based A* should avoid enemy positions."""

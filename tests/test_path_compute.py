@@ -26,7 +26,9 @@ class TestPathCompute(unittest.TestCase):
             "·######·\n" +
             "········\n"
         )
-        expected_path = [(0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (5, 4), (6, 4), (7, 5), (6, 6)]
+        # The diagonal past the wall corner at (3, 2) / (4, 3) is illegal, so
+        # the route steps around those corners instead of cutting them.
+        expected_path = [(0, 0), (1, 1), (2, 2), (2, 3), (3, 4), (4, 4), (5, 4), (6, 4), (7, 4), (7, 5), (7, 6), (6, 6)]
         self.assertEqual(self.path_compute.compute_path(0, 0, 6, 6), expected_path)
         rendered_path = self.map_renderer.render(path=self.path_compute.compute_path(0, 0, 6, 6), path_char='+')
         print(rendered_path)
@@ -35,14 +37,14 @@ class TestPathCompute(unittest.TestCase):
             "········\n" +
             "·+··#···\n" +
             "··+##···\n" +
-            "···+#···\n" +
-            "····+++·\n" +
+            "··+·#···\n" +
+            "···+++++\n" +
             "·######+\n" +
-            "······+·\n"
+            "······++\n"
         )
 
         # 2nd case
-        expected_path2 = [(1, 3), (2, 3), (3, 4), (4, 4), (5, 4), (6, 4), (7, 4)]
+        expected_path2 = [(1, 3), (2, 3), (3, 4), (4, 4), (5, 4), (6, 3), (7, 4)]
 
         self.assertEqual(self.path_compute.compute_path(1, 3, 7, 4), expected_path2)
 
@@ -61,9 +63,9 @@ class TestPathCompute(unittest.TestCase):
         self.assertEqual(len(paths), len(destinations))
 
         # Verify each path is correct
-        expected_path1 = [(0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (5, 4), (6, 4), (7, 5), (6, 6)]
-        expected_path2 = [(0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (5, 4), (6, 4), (7, 4)]
-        expected_path3 = [(0, 0), (1, 1), (2, 2), (3, 3)]
+        expected_path1 = [(0, 0), (1, 1), (2, 2), (2, 3), (3, 4), (4, 4), (5, 4), (6, 3), (7, 4), (7, 5), (7, 6), (6, 6)]
+        expected_path2 = [(0, 0), (1, 1), (2, 2), (2, 3), (3, 4), (4, 4), (5, 4), (6, 3), (7, 4)]
+        expected_path3 = [(0, 0), (1, 1), (2, 2), (2, 3), (3, 3)]
 
         self.assertEqual(paths[(6, 6)], expected_path1)
         self.assertEqual(paths[(7, 4)], expected_path2)
@@ -97,7 +99,7 @@ class TestPathCompute(unittest.TestCase):
         map = Map(self.session, 'path_finding_test_2')
         map_renderer = MapRenderer(map)
         self.path_compute = PathCompute(self.session, map, self.fighter)
-        expected_path = [(2, 2), (1, 3), (1, 4), (2, 5), (3, 5)]
+        expected_path = [(2, 2), (1, 3), (2, 4), (3, 5)]
         self.assertEqual(self.path_compute.compute_path(2, 2, 3, 5), expected_path)
         self.assertEqual(
             map_renderer.render(path=self.path_compute.compute_path(2, 2, 3, 5), path_char='+'),
@@ -105,8 +107,8 @@ class TestPathCompute(unittest.TestCase):
             "········\n" +
             "········\n" +
             "·+^^^···\n" +
-            "·+^^^···\n" +
-            "··++····\n" +
+            "··+^^···\n" +
+            "···+····\n" +
             "········\n"
         )
 
@@ -142,8 +144,10 @@ class TestPathCompute(unittest.TestCase):
         path = pc_path.compute_path(0, 6, *dest, door_navigation=True)
         self.assertIsNotNone(path)
 
-        map_render = MapRenderer(test_map) # Debugging breakpoint
-        self.assertEqual(path[-1], (1, 6))
+        # Closed doors stay in the neighbour set so a route can be found, then
+        # the path is cut on the last open square before the first closed door.
+        self.assertEqual(path, [(0, 6), (0, 5), (0, 4), (0, 3)])
+        self.assertNotEqual(path[-1], dest)
 
     def test_door_navigation_does_not_truncate_when_door_open(self):
         # Setup map and open the door at (2,5)

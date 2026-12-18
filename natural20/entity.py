@@ -2505,18 +2505,26 @@ class Entity(EntityStateEvaluator, Notable):
         return self.fly_speed() or None
     
     def entered_melee(self, map, entity, pos_x, pos_y):
+        """Whether ``entity`` at ``(pos_x, pos_y)`` is inside this creature's melee reach.
+
+        Grid range is the Chebyshev square count (SRD 5.2.1 "Playing on a Grid"):
+        a diagonal neighbour is 5 feet, and two squares away on a diagonal is
+        10 feet. Reach weapons threaten that second square.
+        """
         entity_1_sq = map.entity_squares(self)
         entity_2_sq = map.entity_squares_at_pos(entity, pos_x, pos_y)
+        reach = self.melee_distance()
+        feet = getattr(map, 'feet_per_grid', 5) or 5
+        elev = getattr(map, '_elevation_distance_grids', None)
 
         for entity_1_pos in entity_1_sq:
             for entity_2_pos in entity_2_sq:
                 cur_x, cur_y = entity_1_pos
-                pos_x, pos_y = entity_2_pos
-
-                distance = math.floor(math.sqrt((cur_x - pos_x)**2 + (cur_y - pos_y)**2) * map.feet_per_grid) # one square - 5 ft
-
-                # determine melee options
-                if distance <= self.melee_distance() + 2.5:
+                sx, sy = entity_2_pos
+                squares = max(abs(cur_x - sx), abs(cur_y - sy))
+                if callable(elev):
+                    squares = max(squares, elev((cur_x, cur_y), (sx, sy)))
+                if squares * feet <= reach:
                     return True
 
         return False

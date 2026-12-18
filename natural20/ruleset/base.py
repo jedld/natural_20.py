@@ -193,6 +193,16 @@ class Ruleset(ABC):
         attack modifiers."""
         return bool(self._override("squeeze_attack_modifiers", True))
 
+    def ally_or_tiny_ignores_difficult_terrain(self) -> bool:
+        """Whose space costs extra movement.
+
+        2014: every other creature's space is difficult terrain.
+        2024 (SRD 5.2.1 Difficult Terrain): a space is difficult terrain when
+        it contains a creature that is not Tiny and not your ally. Tiny
+        creatures and allies do not slow you.
+        """
+        return bool(self._override("ally_or_tiny_ignores_difficult_terrain", False))
+
     def shield_ac_bonus(self) -> int:
         """AC bonus granted by the Shield spell: +5 in both editions (SRD 5.1 p. 179;
         SRD 5.2.1 p. 161). Kept as a hook so a campaign can override it."""

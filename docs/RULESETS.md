@@ -126,6 +126,14 @@ choose "release grapple on X (free)". The LLM sheet, the JEV state, and the LLM 
 (`movement_cost_ft`, reachable squares) include the doubled drag cost via
 `grapple_status_text` / `drag_cost_multiplier`.
 
+### Grid movement
+
+Square counting is the same in both editions: every square, straight or diagonal, costs 5 feet, and a diagonal step is illegal when either shoulder square is blocked by a wall or other terrain that fills its space (`diagonal_corners_open`, pathfinding `diagonal_clear`). Melee reach, including opportunity attacks (`Entity.entered_melee`), uses that same square count, so a reach weapon threatens a target two squares away on a diagonal.
+
+| | 2014 | 2024 |
+|---|---|---|
+| **Another creature's space** | Difficult terrain | Difficult terrain unless the creature is Tiny or your ally (`ally_or_tiny_ignores_difficult_terrain()`) |
+
 ### Drawing and stowing weapons with an attack
 
 | | 2014 (SRD 5.1 p. 91) | 2024 (SRD 5.2.1 p. 177, Thrown p. 90) |

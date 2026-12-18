@@ -89,6 +89,29 @@ def simplify_path(path):
     return result
 
 
+def diagonal_corners_open(entity, map, battle, origin, dest) -> bool:
+    """A diagonal step may not cross the corner of a wall or other terrain.
+
+    Both orthogonal shoulder squares have to be open terrain (SRD 5.2.1
+    "Playing on a Grid"). A creature standing on a shoulder is not a wall.
+    Orthogonal steps are always clear.
+    """
+    try:
+        x, y = int(origin[0]), int(origin[1])
+        nx, ny = int(dest[0]), int(dest[1])
+    except (TypeError, ValueError, IndexError):
+        return True
+    dx, dy = nx - x, ny - y
+    if abs(dx) != 1 or abs(dy) != 1:
+        return True
+    for fx, fy in ((x + dx, y), (x, y + dy)):
+        if not map.bidirectionally_passable(entity, fx, fy, (x, y), battle, allow_squeeze=False):
+            return False
+        if not map.placeable(entity, fx, fy, battle, squeeze=False, ignore_creature_occupants=True):
+            return False
+    return True
+
+
 def requires_squeeze(entity: Entity, pos_x, pos_y, map, battle=None):
     if entity is None or entity.token_size() <= 1:
         return False
@@ -189,6 +212,10 @@ def compute_actual_moves(entity: Entity, current_moves, map, battle, movement_bu
             else:
                 impediment = 'path_blocked'
                 break
+
+        if not fixed_movement and not diagonal_corners_open(entity, map, battle, prev_square, m):
+            impediment = 'corner'
+            break
 
         if fixed_movement:
             movement_budget -= 1

@@ -1558,9 +1558,13 @@ class Map(SerializableObject):
             if self.tokens[r_x][r_y] and self.tokens[r_x][r_y]['entity'] == entity:
                 continue
 
-            # Other entities in the way count as difficult terrain
-            if self.tokens[r_x][r_y] and not self.tokens[r_x][r_y]['entity'].dead():
-                return True
+            # Another creature's space. 2014: any living creature.
+            # 2024: not a Tiny creature and not an ally
+            # (Ruleset.ally_or_tiny_ignores_difficult_terrain).
+            token = self.tokens[r_x][r_y]
+            if token and not token['entity'].dead():
+                if self._other_creature_space_is_difficult(entity, token['entity'], battle):
+                    return True
 
             # Check terrain objects
             if freedom:
@@ -1571,6 +1575,33 @@ class Map(SerializableObject):
                 return True
 
         return False
+
+    def _other_creature_space_is_difficult(self, mover, occupant, battle) -> bool:
+        """Whether ``occupant``'s square costs extra movement for ``mover``.
+
+        Dead creatures are filtered by the caller. Under the 2024 rules a
+        Tiny creature and an ally do not (SRD 5.2.1 "Difficult Terrain").
+        With no battle, "ally" is not known, so only the Tiny exemption applies.
+        """
+        ruleset = getattr(self.session, 'ruleset', None)
+        exempt = bool(
+            ruleset is not None
+            and ruleset.ally_or_tiny_ignores_difficult_terrain()
+        )
+        if not exempt:
+            return True
+        try:
+            if occupant.size() == 'tiny':
+                return False
+        except Exception:
+            pass
+        if battle is not None:
+            try:
+                if not battle.opposing(mover, occupant):
+                    return False
+            except Exception:
+                pass
+        return True
 
     def wall(self, pos_x, pos_y):
         if pos_x < 0 or pos_y < 0:

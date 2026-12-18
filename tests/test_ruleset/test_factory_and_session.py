@@ -29,6 +29,7 @@ def test_factory_defaults():
     assert r.weapon_mastery_enabled() is False
     assert r.heroic_inspiration_enabled() is False
     assert r.ability_bonus_source() == "species"
+    assert r.ally_or_tiny_ignores_difficult_terrain() is False
     assert r.d20_test_exhaustion_penalty(3) == 0
 
 
@@ -44,6 +45,7 @@ def test_factory_2024_hooks():
     assert r.counterspell_resolution() == "caster_con_save"
     assert r.paladin_smite_is_spell() is True
     assert r.phb_2024_grapple_move_cost() is True
+    assert r.ally_or_tiny_ignores_difficult_terrain() is True
     assert r.d20_test_exhaustion_penalty(3) == -6
     assert "grapple" in r.unarmed_strike_modes()
 

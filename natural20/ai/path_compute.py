@@ -1,5 +1,4 @@
 import heapq
-import math
 import os
 import copy
 import time
@@ -161,8 +160,7 @@ class PathCompute:
             dx = abs(destination_x - source_x)
             dy = abs(destination_y - source_y)
             chebyshev = max(dx, dy)
-            # Even on best-case terrain (cost=1 per step + 0.1 diagonal),
-            # minimum cost ≈ chebyshev * 1.0
+            # Best case is one square of movement per step, straight or diagonal.
             if chebyshev * 1.0 > available_movement_cost:
                 _path_timing_log(
                     f"compute_path:early_exit entity={entity_name} map={map_name} "
@@ -566,10 +564,8 @@ class PathCompute:
         neighbors = []
 
         def diagonal_clear(dx, dy, allow_squeeze: bool) -> bool:
-            """
-            For diagonal steps, ensure we don't slip through solid corners.
-            Allow the diagonal if at least one of the orthogonal adjacents is traversable
-            under the same squeeze rule.
+            """Both shoulder squares must be open. One wall corner blocks the diagonal
+            (SRD 5.2.1 "Corners"). A door counts as open only while door navigation is on.
             """
             if abs(dx) != 1 or abs(dy) != 1:
                 return True
@@ -577,13 +573,12 @@ class PathCompute:
             bx, by = x, y + dy    # vertical neighbor
             adj1_ok = self._cached_passable(ax, ay, (x, y), allow_squeeze)
             adj2_ok = self._cached_passable(bx, by, (x, y), allow_squeeze)
-            # If door navigation is on, treat door tiles as acceptable for the orthogonal clearance
             if door_navigation:
                 if not adj1_ok and self._is_door_tile(ax, ay):
                     adj1_ok = True
                 if not adj2_ok and self._is_door_tile(bx, by):
                     adj2_ok = True
-            return adj1_ok or adj2_ok
+            return adj1_ok and adj2_ok
 
         for dx in (-1, 0, 1):
             for dy in (-1, 0, 1):
@@ -629,21 +624,15 @@ class PathCompute:
             # Elevation: extra movement for climbing between squares.
             if hasattr(self.map, 'elevation_climb_cost_grids'):
                 cost += self.map.elevation_climb_cost_grids(src, (x, y), self.entity)
-            # if diagonal add 0.5 to the cost
-            if (src[0] != x and src[1] != y):
-                cost += 0.1
         return cost
 
     def heuristic(self, cx, cy, dx, dy):
+        """Chebyshev distance: a diagonal square costs the same as an orthogonal one.
+
+        Euclidean distance overestimates that cost and, used as a budget prune,
+        rejects a 30-foot move of five or six diagonal squares.
         """
-        Example Euclidean (straight-line) distance.
-        For grid movement, a typical approach is:
-            - Euclidean:   math.sqrt((cx - dx)**2 + (cy - dy)**2)
-            - Manhattan:   abs(cx - dx) + abs(cy - dy)
-        Choose whichever is suitable or consistent with your movement rules.
-        """
-        # Euclidean distance
-        return math.sqrt((cx - dx)**2 + (cy - dy)**2)
+        return max(abs(cx - dx), abs(cy - dy))
 
     def trim_path_by_movement(self, path, distances, available_movement_cost):
         """
