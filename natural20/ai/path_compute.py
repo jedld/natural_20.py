@@ -542,16 +542,19 @@ class PathCompute:
                 return True
         return False
 
-    def _cached_passable(self, nx, ny, origin, allow_squeeze):
+    def _cached_passable(self, nx, ny, origin, allow_squeeze, *, terrain_only=False):
         """Return cached result of ``map.bidirectionally_passable`` for neighbor checks."""
         origin_tuple = (origin[0], origin[1]) if isinstance(origin, (list, tuple)) else origin
-        key = (nx, ny, allow_squeeze, origin_tuple, self.ignore_opposing)
+        # A diagonal skirts both side squares without entering them. A
+        # standing enemy can block entry but cannot form a terrain corner.
+        ignore_opposing = self.ignore_opposing or terrain_only
+        key = (nx, ny, allow_squeeze, origin_tuple, ignore_opposing)
         cached = self._passable_cache.get(key)
         if cached is not None:
             return cached
         result = self.map.bidirectionally_passable(
             self.entity, nx, ny, origin, self.battle, allow_squeeze,
-            ignore_opposing=self.ignore_opposing)
+            ignore_opposing=ignore_opposing)
         self._passable_cache[key] = bool(result)
         return result
 
@@ -571,8 +574,8 @@ class PathCompute:
                 return True
             ax, ay = x + dx, y          # horizontal neighbor
             bx, by = x, y + dy    # vertical neighbor
-            adj1_ok = self._cached_passable(ax, ay, (x, y), allow_squeeze)
-            adj2_ok = self._cached_passable(bx, by, (x, y), allow_squeeze)
+            adj1_ok = self._cached_passable(ax, ay, (x, y), allow_squeeze, terrain_only=True)
+            adj2_ok = self._cached_passable(bx, by, (x, y), allow_squeeze, terrain_only=True)
             if door_navigation:
                 if not adj1_ok and self._is_door_tile(ax, ay):
                     adj1_ok = True

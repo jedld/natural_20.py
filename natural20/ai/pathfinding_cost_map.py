@@ -134,8 +134,8 @@ def build_pathfinding_snapshot(
                         return True
                     ax, ay = x + dx, y
                     bx, by = x, y + dy
-                    adj1 = pc._cached_passable(ax, ay, (x, y), allow_squeeze)
-                    adj2 = pc._cached_passable(bx, by, (x, y), allow_squeeze)
+                    adj1 = pc._cached_passable(ax, ay, (x, y), allow_squeeze, terrain_only=True)
+                    adj2 = pc._cached_passable(bx, by, (x, y), allow_squeeze, terrain_only=True)
                     return adj1 and adj2
 
                 if _diag_clear(False) and pc._cached_passable(nx, ny, (x, y), False):
@@ -148,6 +148,7 @@ def build_pathfinding_snapshot(
 
     return {
         'version': 1,
+        'diagonal_edges_checked': True,
         'width': w,
         'height': h,
         'feet_per_grid': int(getattr(battle_map, 'feet_per_grid', 5) or 5),
@@ -255,6 +256,11 @@ class SnapshotPathCompute:
         ax, ay = x + dx, y
         bx, by = x, y + dy
         pass_arr = self._pass_squeeze if allow_squeeze else self._pass_normal
+        # The server checked both terrain corners when setting this
+        # diagonal edge. An absent orthogonal edge can mean a creature.
+        if self.snapshot.get('diagonal_edges_checked'):
+            if self._has_pass(pass_arr, x, y, _dir_index(dx, dy)):
+                return True
         di_a = _dir_index(dx, 0)
         di_b = _dir_index(0, dy)
         adj1 = (di_a is not None and self._has_pass(pass_arr, x, y, di_a))

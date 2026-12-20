@@ -105,7 +105,8 @@ def diagonal_corners_open(entity, map, battle, origin, dest) -> bool:
     if abs(dx) != 1 or abs(dy) != 1:
         return True
     for fx, fy in ((x + dx, y), (x, y + dy)):
-        if not map.bidirectionally_passable(entity, fx, fy, (x, y), battle, allow_squeeze=False):
+        if not map.bidirectionally_passable(entity, fx, fy, (x, y), battle,
+                                            allow_squeeze=False, ignore_opposing=True):
             return False
         if not map.placeable(entity, fx, fy, battle, squeeze=False, ignore_creature_occupants=True):
             return False

@@ -2557,7 +2557,8 @@ class Map(SerializableObject):
             squeeze and entity is not None and entity.token_size() > 1
             and not self.passable(entity, pos_x, pos_y, battle=None, allow_squeeze=False)
         )
-        if not self.passable(entity, pos_x, pos_y, battle, actually_squeezed):
+        if not self.passable(entity, pos_x, pos_y, battle, actually_squeezed,
+                             ignore_opposing=ignore_creature_occupants):
             return False
 
         for pos in self.entity_squares_at_pos(entity, pos_x, pos_y, actually_squeezed):

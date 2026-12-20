@@ -157,3 +157,38 @@ def test_2014_ally_and_tiny_spaces_stay_difficult_terrain():
     through_bat = _steps_through(session, bat, "b", "5e-2014")
     assert through_bat.movement == [[5, 5], [6, 5]]
     assert through_bat.impediment == "movement_budget"
+
+
+def _enemy_on_corner():
+    session = _session("5e-2024")
+    board = _open_map(session, 5)
+    fighter = _fighter(session)
+    enemy = PlayerCharacter.load(session, "human_fighter.yml")
+    battle = Battle(session, board)
+    battle.add(fighter, "a", position=(1, 2))
+    battle.add(enemy, "b", position=(2, 2))
+    battle.start(combat_order=[fighter, enemy])
+    return fighter, board, battle
+
+
+def test_a_creature_beside_a_diagonal_is_not_a_wall():
+    # The fighter never enters the enemy's space (SRD 5.2.1 pp. 13–14).
+    fighter, board, battle = _enemy_on_corner()
+    pc = PathCompute(battle, board, fighter)
+    assert pc.compute_path(1, 2, 2, 1, available_movement_cost=5) == [(1, 2), (2, 1)]
+    assert not board.passable(fighter, 2, 2, battle, origin=(1, 2))
+
+
+def test_a_creature_beside_a_diagonal_does_not_stop_a_committed_step():
+    fighter, board, battle = _enemy_on_corner()
+    path = [[1, 2], [2, 1]]
+    move = compute_actual_moves(fighter, path, board, battle, 1, test_placement=False)
+    assert move.movement == path
+    assert move.impediment is None
+
+
+def test_snapshot_keeps_diagonal_beside_enemy_but_blocks_its_square():
+    fighter, board, battle = _enemy_on_corner()
+    snap = build_pathfinding_snapshot(board, fighter, battle)
+    assert compute_path_from_snapshot(snap, 1, 2, 2, 1) == [(1, 2), (2, 1)]
+    assert not compute_path_from_snapshot(snap, 1, 2, 2, 2)
