@@ -290,14 +290,9 @@ class ShoveAction(Action):
 
         target = opts.get("target") or self.target
         battle = opts.get("battle")
-        if target is None:
-            raise Exception("target is a required option for :attack")
-        if (target.size_identifier() - self.source.size_identifier()) > 1:
-            return
-
-        reach_ft = _shove_reach_ft(self.source)
-        if map is not None and _distance_ft(map, self.source, target) > reach_ft:
-            return
+        self.result = []
+        if not self.validate(map, target, battle):
+            return self
 
         source_roll = None
         target_roll = None
