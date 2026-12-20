@@ -51,6 +51,58 @@ class FireballSpellTestCase(unittest.TestCase):
         action.spellcasting_class = 'wizard'
         return action
 
+    def _fireball(self):
+        return FireballSpell(self.session, self.caster, 'fireball', self.session.load_spell('fireball'))
+
+    def test_sphere_can_include_the_caster_in_preview(self):
+        # SRD 5.2.1 pp. 131, 188. The wizard is ten feet from the center.
+        spell = self._fireball()
+        targets = spell._target_entities(self.caster, self.battle_map, [4, 2])
+        self.assertIn(self.caster, targets)
+        self.assertIn(self.goblin, targets)
+
+    def test_caster_saves_for_half_on_the_same_blast(self):
+        spell = self._fireball()
+        damage = DieRoll([4] * 8, 0, 6)
+
+        def save(target, *args, **kwargs):
+            passed = target is self.caster
+            return unittest.mock.Mock(passed=passed, roll=_MockSaveRoll(18 if passed else 8))
+
+        with patch.object(SaveCheck, 'make', side_effect=save), \
+                patch.object(spell, '_damage', return_value=damage) as roll:
+            items = spell.resolve(self.caster, self.battle, self._spell_action(), self.battle_map)
+        hits = {x['target']: x['damage'].result() for x in items if x['type'] == 'spell_damage'}
+        self.assertEqual(hits.get(self.goblin), 32)
+        self.assertEqual(hits.get(self.caster), 16)
+        roll.assert_called_once()
+
+    def test_multiple_targets_share_one_damage_roll(self):
+        # SRD 5.1 p. 96, 5.2.1 p. 16. Two targets even without the caster.
+        other = self.session.npc('goblin', {'name': 'Goblin B'})
+        self.battle_map.add(other, 4, 3)
+        spell = self._fireball()
+        with patch.object(SaveCheck, 'make', return_value=unittest.mock.Mock(passed=False, roll=_MockSaveRoll(8))), \
+                patch.object(spell, '_damage', return_value=DieRoll([4] * 8, 0, 6)) as roll:
+            items = spell.resolve(self.caster, self.battle, self._spell_action(), self.battle_map)
+        self.assertTrue({self.goblin, other} <= {x['target'] for x in items if x['type'] == 'spell_damage'})
+        roll.assert_called_once()
+
+    def test_no_targets_no_damage_roll(self):
+        spell = self._fireball()
+        with patch.object(spell, '_target_squares', return_value=[]), patch.object(spell, '_damage') as roll:
+            self.assertEqual(spell.resolve(self.caster, self.battle, self._spell_action(), self.battle_map), [])
+        roll.assert_not_called()
+
+    def test_caster_excluded_from_directional_origin(self):
+        from natural20.spell.wizard_spells import ConeOfColdSpell, LightningBoltSpell
+        for cls in (ConeOfColdSpell, LightningBoltSpell):
+            spell = cls(self.session, self.caster, 'spell', self.session.load_spell('fireball'))
+            with patch.object(spell, '_target_squares', return_value=[(2, 2), (4, 2)]):
+                targets = spell._target_entities(self.caster, self.battle_map, [4, 2])
+            self.assertIn(self.goblin, targets)
+            self.assertNotIn(self.caster, targets)
+
     def test_yaml_and_loader(self):
         props = self.session.load_spell('fireball')
         self.assertEqual(props['level'], 3)

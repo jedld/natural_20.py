@@ -105,7 +105,7 @@ class SynapticStaticSpell(AreaSaveSpell):
 
         return self.resolve_save_for_half(
             targets, ability=self.SAVE, dc=dc,
-            damage_roll=lambda _t: self._damage(battle, opts={'at_level': at_level}),
+            damage_roll=self._damage(battle, opts={'at_level': at_level}) if targets else None,
             attack_name=self.properties.get('id', 'synaptic_static'),
             damage_type=self.DAMAGE_TYPE, battle=battle, on_failure=on_failure,
         )

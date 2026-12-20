@@ -225,8 +225,14 @@ class AreaSaveSpell(DamageScalingMixin, SaveForHalfMixin, Spell):
                 require_los=self.properties.get('require_los', False))
         return squares
 
+    def _area_targets(self, entity, battle_map, squares):
+        # A sphere includes its point of origin and can catch its caster.
+        # Keep the existing origin exclusion for lines and cones.
+        excluded = None if self.SHAPE == 'radius' else entity
+        return _entities_in_squares(battle_map, squares, excluded)
+
     def _target_entities(self, entity, battle_map, target):
-        return _entities_in_squares(battle_map, self._target_squares(entity, battle_map, target), entity)
+        return self._area_targets(entity, battle_map, self._target_squares(entity, battle_map, target))
 
     def animation_extra(self):
         """Generic ``action_animator`` hook payload for area spells.
@@ -256,14 +262,14 @@ class AreaSaveSpell(DamageScalingMixin, SaveForHalfMixin, Spell):
         except Exception:
             squares = None
         self.footprint_squares = [list(s) for s in squares] if squares is not None else None
-        targets = (_entities_in_squares(battle_map, squares, entity)
+        targets = (self._area_targets(entity, battle_map, squares)
                    if squares is not None
                    else self._target_entities(entity, battle_map, spell_action.target))
         return self.resolve_save_for_half(
             targets,
             ability=self.SAVE,
             dc=_spell_dc(entity, spell_action),
-            damage_roll=lambda _t: self._damage(battle, opts={'at_level': at_level}),
+            damage_roll=self._damage(battle, opts={'at_level': at_level}) if targets else None,
             attack_name=self.properties.get('id', str(self)),
             damage_type=self.DAMAGE_TYPE or self.properties.get('damage_type'),
             battle=battle,
@@ -638,9 +644,9 @@ class ChainLightningSpell(Spell):
         spell = AreaSaveSpell(self.session, entity, self.name, self.properties)
         return spell.resolve_save_for_half(
             targets, ability='dexterity', dc=_spell_dc(entity, spell_action),
-            damage_roll=lambda _t: DieRoll.roll(
+            damage_roll=DieRoll.roll(
                 '10d8', battle=battle, entity=entity,
-                description='dice_roll.spells.chain_lightning'),
+                description='dice_roll.spells.chain_lightning') if targets else None,
             attack_name='chain_lightning', damage_type='lightning', battle=battle)
 
     def animation_extra(self):

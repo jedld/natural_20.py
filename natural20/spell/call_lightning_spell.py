@@ -66,8 +66,9 @@ class CallLightningSpell(AreaSaveSpell):
             targets,
             ability='dexterity',
             dc=dc,
-            damage_roll=lambda _t: DieRoll.roll(dice, battle=battle, entity=entity,
-                                                description='dice_roll.spells.call_lightning'),
+            damage_roll=DieRoll.roll(
+                dice, battle=battle, entity=entity,
+                description='dice_roll.spells.call_lightning') if targets else None,
             attack_name=self.properties.get('id', 'call_lightning'),
             damage_type='lightning',
             battle=battle,
