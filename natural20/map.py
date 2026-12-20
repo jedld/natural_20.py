@@ -2907,7 +2907,7 @@ class Map(SerializableObject):
         for entity2, _position in self.entities.items():
             if entity == entity2:
                 continue
-            if entity.dead():
+            if entity2.dead():
                 continue
             if self.distance(entity, entity2) * self.feet_per_grid <= range:
                 entities.append(entity2)

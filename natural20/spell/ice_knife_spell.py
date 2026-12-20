@@ -1,8 +1,9 @@
-from natural20.spell.spell import Spell
 from natural20.die_roll import DieRoll
-from natural20.utils.spell_attack_util import evaluate_spell_attack
+from natural20.utils.spell_attack_util import evaluate_spell_attack, spell_attack_is_critical
 from natural20.spell.extensions.hit_computations import AttackSpell
-import pdb
+from natural20.spell.extensions.save_check import SaveCheck
+from natural20.spell.hold_person_spell import HoldPersonSpell
+
 
 class IceKnifeSpell(AttackSpell):
     def build_map(self, orig_action):
@@ -25,9 +26,9 @@ class IceKnifeSpell(AttackSpell):
             'next': set_target,
         }
 
-    def _damage(self, battle, opts=None, estimated=False):
+    def _damage(self, battle, opts=None, estimated=False, crit=False):
         entity = self.source
-        return DieRoll.roll('1d10', battle=battle, entity=entity, description='dice_roll.spells.ice_knife', estimated=estimated)
+        return DieRoll.roll('1d10', crit=crit, battle=battle, entity=entity, description='dice_roll.spells.ice_knife', estimated=estimated)
 
     def avg_damage(self, battle, opts=None):
         return self._damage(battle, opts, estimated=True).expected()
@@ -38,7 +39,7 @@ class IceKnifeSpell(AttackSpell):
         hit, attack_roll, advantage_mod, cover_ac_adjustments, adv_info, events_info = evaluate_spell_attack(self.session, entity, target, self.properties, battle=battle, opts={"action": spell_action})
         results.extend(events_info)
         if hit:
-            damage_roll = self._damage(battle)
+            damage_roll = self._damage(battle, crit=spell_attack_is_critical(attack_roll, entity, target, battle))
             results.append({
                 'source': entity,
                 'target': target,
@@ -53,15 +54,6 @@ class IceKnifeSpell(AttackSpell):
                 'type': 'spell_damage',
                 'spell': self.properties,
             })
-            results.append({
-                'source': entity,
-                'target': target,
-                'map': battle_map,
-                'type': 'ice_knife',
-                'at_level': self.action.at_level,
-                'effect': self,
-                'attack_roll': attack_roll,
-            })
         else:
             results.append({
                 'type': 'spell_miss',
@@ -75,50 +67,48 @@ class IceKnifeSpell(AttackSpell):
                 'cover_ac': cover_ac_adjustments,
                 'spell': self.properties,
             })
-            results.append({
-                'source': entity,
-                'target': target,
-                'type': 'ice_knife',
-                'at_level': self.action.at_level,
-                'effect': self,
-                'attack_roll': attack_roll,
-            })
+        # The burst happens on either outcome. Its saving throws are
+        # independent of the attack roll, including any critical hit.
+        ability = HoldPersonSpell._caster_spell_ability(entity, spell_action)
+        results.append({
+            'source': entity,
+            'target': target,
+            'map': battle_map,
+            'type': 'ice_knife',
+            'at_level': getattr(spell_action, 'at_level', None) or 1,
+            'dc': entity.spell_save_dc(ability),
+            'effect': self,
+            'attack_roll': attack_roll,
+        })
         return results
 
     @staticmethod
     def apply(battle, item, session=None):
-        if item['type'] == 'ice_knife':
-            map = item.get('map') or battle.map_for(item['source'])
-
-            # On hit, the target and all creatures within 5 feet of the target must make a Dexterity saving throw.
-            affected_entities = [item['target']] + map.entities_in_range(item['target'], 5)
-            attack_roll = item['attack_roll']
-            for entity in affected_entities:
-                saving_throw = entity.save_throw('dexterity', battle, { "is_magical": True, "dc": item['source'].spell_save_dc() })
-                level = item['at_level'] + 1
-                if saving_throw.result() < item['source'].spell_save_dc():
-                    session.event_manager.received_event({
-                        'event': 'ice_knife',
-                        'source': item['source'],
-                        'target': entity,
-                        'roll': saving_throw,
-                        'save_type': 'dexterity',
-                        'success': False,
-                    })
-
-                    damage_roll = DieRoll.roll(f"{level}d6", description='dice_roll.spells.ice_knife', entity=item['source'], battle=battle)
-                    entity.take_damage(damage_roll.result(),
-                                               damage_type='cold',
-                                               critical=attack_roll.nat_20(),
-                                               roll_info=damage_roll,
-                                               session=session,
-                                               battle=battle)
-                else:
-                    session.event_manager.received_event({
-                        'event': 'ice_knife',
-                        'source': item['source'],
-                        'target': entity,
-                        'roll': saving_throw,
-                        'save_type': 'dexterity',
-                        'success': True,
-                    })
+        if item['type'] != 'ice_knife':
+            return
+        source, target = item['source'], item['target']
+        battle_map = item.get('map') or battle.map_for(source)
+        session = session or source.session
+        dc = item.get('dc') or source.spell_save_dc()
+        damage_roll = None
+        for creature in [target] + battle_map.entities_in_range(target, 5):
+            if creature.dead():
+                continue
+            save = SaveCheck.make(creature, 'dexterity', dc, battle, {'is_magical': True})
+            session.event_manager.received_event({
+                'event': 'ice_knife',
+                'source': source,
+                'target': creature,
+                'roll': save.roll,
+                'save_type': 'dexterity',
+                'dc': dc,
+                'success': save.passed,
+            })
+            if save.passed:
+                continue
+            if damage_roll is None:
+                count = item['at_level'] + 1
+                damage_roll = DieRoll.roll(f"{count}d6", description='dice_roll.spells.ice_knife',
+                                           entity=source, battle=battle)
+            creature.take_damage(damage_roll.result(), damage_type='cold', critical=False,
+                                 roll_info=damage_roll, session=session, battle=battle)
