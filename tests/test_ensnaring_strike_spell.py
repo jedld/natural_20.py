@@ -157,3 +157,88 @@ def test_save_load_round_trip(tmp_path):
     assert goblin2.entity_event_hooks.get('start_of_turn')
     caster2.dismiss_effect(caster2.concentration)
     assert not goblin2.restrained()
+
+
+def _help_ally(arena):
+    _ensnare(arena, arena.goblin, arena.ally)
+    options = BreakFreeAction.options_for(arena.session, arena.caster, arena.battle)
+    return next(action for action in options if action.target is arena.ally)
+
+
+def test_break_free_rechecks_distance_on_resolve(tmp_path):
+    arena, _ = _arena(tmp_path, '5e-2024')
+    action = _help_ally(arena)
+    arena.map.move_to(arena.ally, 5, 2, arena.battle)
+    action.resolve(arena.session, arena.map, {'battle': arena.battle})
+    assert not action.result
+    assert arena.ally.restrained()
+
+
+def test_break_free_discards_stale_results_after_spending_the_action(tmp_path):
+    arena, _ = _arena(tmp_path, '5e-2024')
+    action = _help_ally(arena)
+    action.resolve(arena.session, arena.map, {'battle': arena.battle})
+    assert action.result
+    arena.battle.consume(arena.caster, 'action')
+    action.resolve(arena.session, arena.map, {'battle': arena.battle})
+    assert not action.result
+
+
+def test_break_free_cannot_use_an_expired_restraint(tmp_path):
+    arena, _ = _arena(tmp_path, '5e-2024')
+    action = _help_ally(arena)
+    arena.session.increment_game_time(61)
+    action.resolve(arena.session, arena.map, {'battle': arena.battle})
+    assert not action.result
+
+
+def test_break_free_rejects_retargeting_an_existing_option(tmp_path):
+    arena, _ = _arena(tmp_path, '5e-2024')
+    action = _help_ally(arena)
+    action.target = arena.caster
+    action.resolve(arena.session, arena.map, {'battle': arena.battle})
+    assert not action.result
+
+
+def test_break_free_helper_must_be_able_to_take_an_action(tmp_path):
+    arena, _ = _arena(tmp_path, '5e-2024')
+    action = _help_ally(arena)
+    arena.caster.statuses.append('incapacitated')
+    assert not BreakFreeAction.can(arena.caster, arena.battle)
+    action.resolve(arena.session, arena.map, {'battle': arena.battle})
+    assert not action.result
+
+
+def test_ensnaring_strike_allows_another_creature_in_reach(tmp_path):
+    # SRD 5.2.1 p. 128. Being an ally is not a requirement.
+    arena, _ = _arena(tmp_path, '5e-2024')
+    _ensnare(arena, arena.caster, arena.goblin)
+    arena.map.move_to(arena.caster, 5, 2, arena.battle)
+    options = BreakFreeAction.options_for(arena.session, arena.caster, arena.battle)
+    assert [a.target for a in options] == [arena.goblin]
+    assert options[0].ai_value(arena.battle) < 0
+    with sticky_d20(20):
+        arena.battle.commit(options[0].resolve(arena.session, arena.map, {'battle': arena.battle}))
+    assert not arena.goblin.restrained()
+
+
+def test_break_free_hidden_opponent_does_not_leak_into_menu(tmp_path):
+    from unittest.mock import patch
+    arena, _ = _arena(tmp_path, '5e-2024')
+    _ensnare(arena, arena.caster, arena.goblin)
+    arena.map.move_to(arena.caster, 5, 2, arena.battle)
+    with patch.object(arena.battle, 'can_see', return_value=False):
+        assert not BreakFreeAction.options_for(arena.session, arena.caster, arena.battle)
+
+
+def test_commit_of_displaced_break_free_option_preserves_action(tmp_path):
+    arena, _ = _arena(tmp_path, '5e-2024')
+    action = _help_ally(arena)
+    with sticky_d20(20):
+        action.resolve(arena.session, arena.map, {'battle': arena.battle})
+    assert action.result[0]['success']
+    arena.map.move_to(arena.ally, 5, 2, arena.battle)
+    before = arena.caster.total_actions(arena.battle)
+    arena.battle.commit(action)
+    assert arena.ally.restrained()
+    assert arena.caster.total_actions(arena.battle) == before
