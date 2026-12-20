@@ -1,9 +1,14 @@
 from natural20.action import Action
 
 class FirstAidAction(Action):
-    def __init__(self, session, source, action_type, opts=None):
+    def __init__(self, session, source, action_type='first_aid', opts=None):
         super().__init__(session, source, action_type, opts)
+        self.target = None
 
+    def clone(self):
+        action = type(self)(self.session, self.source, self.action_type, self.opts)
+        action.target = self.target
+        return action
 
     @staticmethod
     def can(entity, battle, options=None):
@@ -43,8 +48,9 @@ class FirstAidAction(Action):
 
     def build_map(self):
         def set_target(target):
-            self.target = target
-            return self
+            action = self.clone()
+            action.target = target
+            return action
 
         return {
             'param': [
@@ -59,10 +65,9 @@ class FirstAidAction(Action):
             'next': set_target
         }
 
-    @staticmethod
-    def build(session, source):
-        action = FirstAidAction(session, source, 'first_aid')
-        return action.build_map()
+    @classmethod
+    def build(cls, session, source):
+        return cls(session, source).build_map()
 
     def resolve(self, session, map, opts=None):
         target = opts['target'] if opts and 'target' in opts else self.target

@@ -32,6 +32,33 @@ class TestFirstAidAction(unittest.TestCase):
         print(MapRenderer(self.map).render())
         self.assertTrue(FirstAidAction.can(self.fighter, self.battle))
 
+    def test_choosing_another_target_keeps_the_first_choice(self):
+        choose = FirstAidAction.build(self.session, self.fighter)['next']
+        first = choose(self.rogue)
+        other = self.session.npc('goblin')
+        second = choose(other)
+        self.assertIsNot(first, second)
+        self.assertIs(first.target, self.rogue)
+        self.assertIs(second.target, other)
+
+    def test_autobuild_offers_each_downed_target_once(self):
+        other = self.session.npc('goblin')
+        self.battle.add(other, 'b', position=(2, 2), token='t')
+        other.attributes['hp'] = 0
+        other.make_unconscious()
+        options = autobuild(self.session, FirstAidAction, self.fighter, self.battle, map=self.map)
+        self.assertCountEqual([a.target for a in options], [self.rogue, other])
+
+    def test_builder_keeps_the_selected_subclass(self):
+        class SpecialAid(FirstAidAction):
+            def __init__(self, session, source, action_type='special_aid', opts=None):
+                super().__init__(session, source, action_type, opts)
+
+        options = autobuild(self.session, SpecialAid, self.fighter, self.battle, map=self.map)
+        self.assertEqual(len(options), 1)
+        self.assertIsInstance(options[0], SpecialAid)
+        self.assertEqual(options[0].action_type, 'special_aid')
+
     def test_perform_first_aid(self):
         print(MapRenderer(self.map).render())
         self.assertFalse(self.rogue.stable())
