@@ -192,3 +192,65 @@ def test_generic_controller_draws_and_throws():
     # at Disadvantage; either way the javelin was drawn for the attack.
     assert 'javelin' in arena.held()
     assert arena.carried('javelin') + arena.held().count('javelin') == (2 if chosen.thrown else 3)
+
+
+@pytest.mark.parametrize('ruleset', ['2014', '2024'])
+@pytest.mark.parametrize('held', [['dagger', 'dagger'], ['shortsword', 'dagger']])
+def test_two_light_weapons_fill_both_hands(ruleset, held):
+    from natural20.actions.shove_action import has_free_hand
+    arena = Arena(ruleset, held, {'javelin': 1})
+    assert not has_free_hand(arena.pc)
+    assert arena.pc.used_hand_slots(weapon_only=True) == 2
+    assert arena.pc.check_equip('shield') == 'hands_full'
+    assert not [a for a in arena.attacks() if a.using == 'javelin']
+    assert arena.issues(arena.attack('javelin', thrown=True)) == ['validation.attack.hands_full']
+    assert any(a.stow_after == held[0] for a in arena.attacks())
+
+
+@pytest.mark.parametrize('ruleset', ['2014', '2024'])
+def test_one_light_weapon_allows_a_second(ruleset):
+    from natural20.actions.shove_action import has_free_hand
+    arena = Arena(ruleset, ['shortsword'], {'dagger': 1})
+    assert has_free_hand(arena.pc)
+    assert arena.pc.check_equip('dagger') == 'ok'
+    assert any(a.using == 'dagger' and not a.thrown for a in arena.attacks())
+
+
+@pytest.mark.parametrize('ruleset', ['2014', '2024'])
+def test_grappling_fills_free_hand_for_equip_and_versatile(ruleset):
+    from natural20.weapons import damage_modifier
+    arena = Arena(ruleset, ['longsword'], {'javelin': 1})
+    sword = arena.session.load_weapon('longsword')
+    assert damage_modifier(arena.pc, sword).startswith('1d10')
+    arena.ogre.do_grappled_by(arena.pc)
+    assert damage_modifier(arena.pc, sword).startswith('1d8')
+    assert arena.pc.used_hand_slots(weapon_only=True) == 1
+    assert arena.pc.check_equip('dagger') == 'hands_full'
+    assert not [a for a in arena.attacks() if a.using == 'javelin']
+    assert arena.issues(arena.attack('javelin', thrown=True)) == ['validation.attack.hands_full']
+    arena.pc.ungrapple(arena.ogre)
+    assert arena.pc.check_equip('dagger') == 'ok'
+    assert damage_modifier(arena.pc, sword).startswith('1d10')
+
+
+def test_grappling_empty_handed_only_uses_one_hand():
+    from natural20.actions.shove_action import has_free_hand
+    arena = Arena('2024', [], {'javelin': 1})
+    arena.ogre.do_grappled_by(arena.pc)
+    assert has_free_hand(arena.pc)
+    assert arena.pc.check_equip('javelin') == 'ok'
+    assert arena.pc.check_equip('longbow') == 'hands_full'
+
+
+def test_2014_dueling_excludes_a_second_light_weapon_but_allows_a_grapple():
+    from natural20.weapons import damage_modifier
+    for held in (['dagger', 'shortsword'], ['dagger']):
+        arena = Arena('2014', held, {})
+        if len(held) == 1:
+            arena.ogre.do_grappled_by(arena.pc)
+        dagger = arena.session.load_weapon('dagger')
+        original = arena.pc.class_feature
+        with mock.patch.object(arena.pc, 'class_feature', side_effect=lambda f: f == 'dueling' or original(f)):
+            roll = damage_modifier(arena.pc, dagger)
+        bonus = arena.pc.attack_ability_mod(dagger) + (2 if len(held) == 1 else 0)
+        assert roll == f'1d4{bonus:+d}'

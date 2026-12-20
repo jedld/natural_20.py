@@ -2532,8 +2532,6 @@ class Entity(EntityStateEvaluator, Notable):
     def hand_slots_required(self, item):
         if item['type'] == 'armor':
             return 0.0
-        elif item['light']:
-            return 0.5
         elif item['two_handed']:
             if item.get('one_handed_when_mounted') and self.properties.get('mount_uid'):
                 return 1.0
@@ -2545,6 +2543,11 @@ class Entity(EntityStateEvaluator, Notable):
         equipped_items = [item for item in self.equipped_items() if item['subtype'] == 'weapon' or (not weapon_only and item['type'] == 'shield')]
         hand_slots = sum(self.hand_slots_required(item) for item in equipped_items)
 
+        # A Light weapon still takes a hand (SRD 5.2.1 p. 89). A
+        # grapple also occupies one (p. 182), but is not another weapon
+        # for features such as Dueling. Being grappled uses no hands.
+        if not weapon_only:
+            hand_slots += len(self.grappling_targets())
         return hand_slots
     
     def make_prone(self):

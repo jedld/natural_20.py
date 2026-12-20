@@ -84,15 +84,8 @@ def has_free_hand(entity) -> bool:
     fn = getattr(entity, "used_hand_slots", None)
     if callable(fn):
         try:
-            # Creatures with 2 hands have a free hand when used_hand_slots <= 1.0
-            # (grappling occupies one hand in addition to held weapons/shield).
-            # SRD 5.2.1 p. 182 "One Grapple per Hand": count the creatures this
-            # entity is grappling (``grappling_targets``), not ``grapples``,
-            # which lists the creatures grappling it.
-            used = float(fn() or 0.0)
-            targets_fn = getattr(entity, "grappling_targets", None)
-            grappling_count = len(targets_fn() or []) if callable(targets_fn) else 0
-            return (used + grappling_count) <= 1.0
+            # used_hand_slots already counts creatures held by the grappler.
+            return float(fn() or 0.0) <= 1.0
         except Exception:
             pass
     return not entity.is_grappling()
