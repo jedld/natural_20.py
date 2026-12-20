@@ -78,6 +78,55 @@ def test_hypnotic_pattern_area_ends_on_damage(tmp_path):
     assert 'incapacitated' in arena.goblin2.statuses
 
 
+def test_hypnotic_pattern_visible_when_caster_is_not(tmp_path, monkeypatch):
+    # SRD 5.2.1 p. 141: sight of the pattern, not the caster.
+    arena = _arena(tmp_path, ruleset='5e-2024')
+    see = arena.map.can_see
+    monkeypatch.setattr(arena.map, 'can_see', lambda observer, other, *args, **kwargs:
+                        False if other is arena.caster else see(observer, other, *args, **kwargs))
+    with forced_save(arena.goblin, 1):
+        arena.cast('hypnotic_pattern', 3, [6, 1])
+    assert _effect(arena.goblin)
+    assert 'incapacitated' in arena.goblin.statuses
+
+
+def test_hypnotic_pattern_requires_sight(tmp_path):
+    arena = _arena(tmp_path, ruleset='5e-2024')
+    arena.goblin.statuses.append('blinded')
+    arena.goblin2.statuses.append('unconscious')
+    with forced_save(arena.goblin, 1), forced_save(arena.goblin2, 1):
+        arena.cast('hypnotic_pattern', 3, [6, 1])
+    assert _effect(arena.goblin) is None
+    assert _effect(arena.goblin2) is None
+
+
+def test_hypnotic_pattern_caster_failure_releases_entire_area(tmp_path):
+    # The caster (2,2), ally (3,2) and goblin (6,2) are inside the cube.
+    arena = _arena(tmp_path, ruleset='5e-2024')
+    with forced_save(arena.caster, 1), forced_save(arena.ally, 1), forced_save(arena.goblin, 1):
+        arena.cast('hypnotic_pattern', 3, [1, 1])
+    assert arena.caster.concentration is None
+    for target in (arena.caster, arena.ally, arena.goblin):
+        assert _effect(target) is None
+        assert 'incapacitated' not in target.statuses
+        assert 'charmed' not in target.statuses
+
+
+def test_hypnotic_pattern_caster_can_save(tmp_path):
+    arena = _arena(tmp_path)
+    with forced_save(arena.caster, 30), forced_save(arena.goblin, 1):
+        arena.cast('hypnotic_pattern', 3, [1, 1])
+    assert _effect(arena.caster) is None
+    assert _effect(arena.goblin) is arena.caster.concentration is not None
+
+
+def test_calm_emotions_includes_caster_in_sphere(tmp_path):
+    arena = _arena(tmp_path, ruleset='5e-2024')
+    arena.cast('calm_emotions', 2, [3, 2])
+    assert arena.caster.immune_to_condition('frightened')
+    assert arena.ally.immune_to_condition('frightened')
+
+
 def test_dominate_person_switches_side_and_restores(tmp_path):
     arena = _arena(tmp_path)
     with forced_save(arena.goblin, 1):
