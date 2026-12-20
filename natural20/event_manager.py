@@ -549,10 +549,11 @@ class EventManager:
                                            visibility=visibility)
 
         def ice_knife(event):
-            if event['success']:
-                self.output_logger.log(f"{self.show_target_name(event)} passed the dexterity saving throw for ice knife. {event['roll']} >= {event['source'].spell_save_dc()}")
-            else:
-                self.output_logger.log(f"{self.show_target_name(event)} failed the dexterity saving throw for ice knife. {event['roll']} < {event['source'].spell_save_dc()}")
+            dc = event.get('dc') or event['source'].spell_save_dc()
+            outcome, sign = ('passed', '>=') if event['success'] else ('failed', '<')
+            detail = f"{event['roll']} {sign} {dc}" if event.get('roll') is not None else 'automatic failure'
+            self.output_logger.log(f"{self.show_target_name(event)} {outcome} the dexterity saving throw "
+                                   f"for ice knife. {detail}")
 
         def interact(event):
             self.output_logger.log(f"{self.show_name(event)} interacted with {self.show_target_name(event)} action [{event['object_action']}]")
