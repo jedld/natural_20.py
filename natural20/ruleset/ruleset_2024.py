@@ -94,6 +94,10 @@ class Ruleset2024(Ruleset2014):
     def phb_2024_grapple_move_cost(self) -> bool:
         return bool(self._override("phb_2024_grapple_move_cost", True))
 
+    def sneak_attack_requires_ally(self) -> bool:
+        """2024 Sneak Attack specifies one of the rogue's allies (SRD 5.2.1 p. 62)."""
+        return bool(self._override("sneak_attack_requires_ally", True))
+
     def grappled_attack_disadvantage(self) -> bool:
         return bool(self._override("grappled_attack_disadvantage", True))
 
