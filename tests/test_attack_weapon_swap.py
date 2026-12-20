@@ -172,6 +172,46 @@ def test_only_attack_action_attacks_swap():
     assert all(a.using != 'javelin' and not a.stow_after for a in opportunity)
 
 
+@pytest.mark.parametrize('ruleset', ['2014', '2024'])
+def test_can_put_away_two_weapons_over_separate_attacks(ruleset):
+    arena = Arena(ruleset, ['longsword', 'rapier'], {'greataxe': 1}, extra_attack=True)
+    # Both stows are individually legal. The menu must allow the first step
+    # even though it takes both to free enough hands for the greataxe.
+    assert not arena.issues(arena.attack('longsword', stow_after='longsword'))
+    choices = {a.stow_after: a for a in arena.attacks() if a.stow_after}
+    assert set(choices) == {'longsword', 'rapier'}
+    arena.run(choices['longsword'])
+    assert arena.held() == ['rapier']
+    assert not [a for a in arena.attacks() if a.using == 'greataxe']
+    if ruleset == '2014':
+        assert not [a for a in arena.attacks() if a.stow_after]
+        arena.pc.reset_turn(arena.battle)
+    second = next(a for a in arena.attacks() if a.stow_after == 'rapier')
+    arena.run(second)
+    assert arena.held() == []
+    arena.pc.reset_turn(arena.battle)
+    draw = next(a for a in arena.attacks() if a.using == 'greataxe')
+    arena.run(draw)
+    assert arena.held() == ['greataxe']
+    assert arena.carried('longsword') == arena.carried('rapier') == 1
+
+
+def test_a_shield_still_prevents_switching_to_a_two_handed_weapon():
+    arena = Arena('2024', SWORD_AND_SHIELD, {'greataxe': 1})
+    assert not [a for a in arena.attacks() if a.stow_after or a.using == 'greataxe']
+
+
+def test_can_stow_each_copy_of_a_pair_of_identical_weapons():
+    arena = Arena('2024', ['longsword', 'longsword'], {'greataxe': 1})
+    stows = [a for a in arena.attacks() if a.stow_after]
+    assert len(stows) == 1
+    arena.run(stows[0])
+    assert arena.held() == ['longsword']
+    assert arena.carried('longsword') == 1
+    arena.pc.reset_turn(arena.battle)
+    assert any(a.stow_after == 'longsword' for a in arena.attacks())
+
+
 def test_round_trip_keeps_stow_after():
     arena = Arena('2024', SWORD_AND_SHIELD, {'javelin': 6})
     action = arena.attack('longsword', stow_after='longsword')

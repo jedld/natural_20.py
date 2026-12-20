@@ -160,9 +160,8 @@ def swap_attack_variants(entity, session, battle, weapon_attacks, valid_weapon_t
 
     * Draw: one attack (plus a throw for Thrown weapons) with each carried
       weapon that is not in hand, when the hands allow it.
-    * Stow: the attack with a held weapon, then that weapon goes back into
-      the inventory, offered only when it frees the hands for a carried
-      weapon that does not fit now.
+    * Stow: attack with a held weapon, then put it away. Offer this when
+      one or more such attacks can free the hands for a carried weapon.
     """
     from natural20.actions.attack_action import AttackAction
 
@@ -192,20 +191,21 @@ def swap_attack_variants(entity, session, battle, weapon_attacks, valid_weapon_t
                 variants.append(action)
 
     if blocked:
-        used = entity.used_hand_slots()
-        seen = set()
+        # With one weapon in each hand, switching to a two-handed
+        # weapon takes two stows. Check whether a sequence of stows
+        # could make room. Each attack still puts away only its own
+        # weapon. A shield or a creature held in a hand stays put.
+        stowable = {}
         for attack in weapon_attacks:
-            using = attack.using
-            if attack.thrown or using in seen or not held(entity, using):
-                continue
-            seen.add(using)
-            detail = session.load_weapon(using)
-            if not isinstance(detail, dict):
-                continue
-            freed = entity.hand_slots_required(entity._to_item(using, detail))
-            if not any(used - freed + entity.hand_slots_required(entity._to_item(w, d)) <= 2.0
-                       for w, d in blocked):
-                continue
+            if not attack.thrown and held(entity, attack.using):
+                stowable.setdefault(attack.using, attack)
+        freed = sum(entity.hand_slots_required(item) for item in entity.equipped_items()
+                    if item['name'] in stowable and item.get('subtype') == 'weapon')
+        remaining = entity.used_hand_slots() - freed
+        if not any(remaining + entity.hand_slots_required(entity._to_item(w, d)) <= 2.0
+                   for w, d in blocked):
+            return variants
+        for using, attack in stowable.items():
             action = attack.clone()
             action.stow_after = using
             if swap_issue(action, battle) is None:
