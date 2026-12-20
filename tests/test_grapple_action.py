@@ -18,7 +18,7 @@ class TestGrappleAction(unittest.TestCase):
         self.session = Session(root_path='tests/fixtures', event_manager=event_manager)
         self.map = Map(self.session, 'battle_sim_objects')
         self.battle = Battle(self.session, self.map)
-        self.fighter = PlayerCharacter.load(self.session, 'high_elf_fighter.yml')
+        self.fighter = PlayerCharacter.load(self.session, 'high_elf_fighter.yml', {'equipped': ['rapier']})
         self.npc = self.session.npc('goblin')
         self.battle.add(self.fighter, 'a', position='spawn_point_1', token='G')
         self.battle.add(self.npc, 'b', position='spawn_point_2', token='g')
@@ -101,7 +101,7 @@ class TestGrappleAction(unittest.TestCase):
 
     def test_resolve_same_side_target_auto_success(self):
         ally = self.session.npc('goblin')
-        self.battle.add(ally, 'a', position='spawn_point_3', token='g2')
+        self.battle.add(ally, 'a', position=(0, 2), token='g2')  # within reach
         action = GrappleAction.build(self.session, self.fighter)['next'](ally)
         self.battle.action(action)
         item = action.result[0]

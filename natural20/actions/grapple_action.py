@@ -1,6 +1,9 @@
 from natural20.action import Action
+from natural20.utils.target_validation import clear_validation, has_validation_failures
 from natural20.actions.shove_action import (
     _is_2024_ruleset,
+    _distance_ft,
+    _shove_reach_ft,
     _can_spend_unarmed_slot,
     _consume_unarmed_attack_slot,
     _grapple_shove_resolution,
@@ -22,34 +25,49 @@ class GrappleAction(Action):
         as_reaction = bool((options or {}).get('as_reaction') or (options or {}).get('opportunity_attack'))
         if not _can_spend_unarmed_slot(entity, battle, as_reaction=as_reaction):
             return False
-        if _is_2024_ruleset(getattr(entity, 'session', None)):
-            return has_free_hand(entity)
-        return not entity.is_grappling()
+        session = getattr(battle, 'session', None) or getattr(entity, 'session', None)
+        return has_free_hand(entity) and (_is_2024_ruleset(session) or not entity.is_grappling())
 
     def __str__(self):
         return str(self.action_type).capitalize()
 
     def validate(self, battle_map, target=None, battle=None):
+        clear_validation(self)
+        target = self.target if target is None else target
         if target is None:
-            target = self.target
-        if target is None:
-            self.errors.append('target is a required option for :attack')
-            return
-        if (target.size_identifier() - self.source.size_identifier()) > 1:
-            self.errors.append('validation.shove.invalid_target_size')
-        if _is_2024_ruleset(self.session) and not has_free_hand(self.source):
-            self.errors.append('validation.grapple.no_free_hand')
+            self.add_validation_issue('validation.targeting.required')
+            return False
+        if target is self.source:
+            self.add_validation_issue('validation.targeting.self')
+        if target.size_identifier() - self.source.size_identifier() > 1:
+            self.add_validation_issue('validation.shove.invalid_target_size')
+        reach = _shove_reach_ft(self.source)
+        distance = _distance_ft(battle_map, self.source, target)
+        if distance > reach:
+            self.add_validation_issue('validation.targeting.out_of_range',
+                                      distance_ft=distance, range_ft=reach)
+        if not has_free_hand(self.source):
+            self.add_validation_issue('validation.grapple.no_free_hand')
+        return not has_validation_failures(self)
+
+    def clone(self):
+        action = type(self)(self.session, self.source, self.action_type)
+        action.target = self.target
+        action.as_reaction = self.as_reaction
+        return action
 
     def build_map(self):
         def set_target(target):
-            self.target = target
-            return self
+            action = self.clone()
+            action.target = target
+            return action
         return {
             'action': self,
             'param': [
                 {
                     'type': 'select_target',
-                    'range': 5,
+                    'range': _shove_reach_ft(self.source),
+                    'exclude_self': True,
                     'target_types': ['enemies', 'allies'],
                     'num': 1
                 }
@@ -68,10 +86,11 @@ class GrappleAction(Action):
 
         target = opts.get('target') or self.target
         battle = opts.get('battle')
-        if target is None:
-            raise Exception('target is a required option for :attack')
-        if (target.size_identifier() - self.source.size_identifier()) > 1:
-            return
+        # Recheck at resolution, including scripted and reaction attacks.
+        # A previous result must not survive a failed second resolution.
+        self.result = []
+        if not self.validate(map, target, battle):
+            return self
 
         resolution = _grapple_shove_resolution(session)
         strength_roll = None
@@ -79,7 +98,8 @@ class GrappleAction(Action):
         save_dc = None
         grapple_success = False
 
-        if auto_fails_str_dex_save(target, session) or (battle and not battle.opposing(self.source, target)):
+        if auto_fails_str_dex_save(target, session) or (
+                resolution != 'target_saving_throw' and battle and not battle.opposing(self.source, target)):
             grapple_success = True
             if resolution == 'target_saving_throw':
                 save_dc = _unarmed_save_dc(self.source)
@@ -104,7 +124,8 @@ class GrappleAction(Action):
                 if athletics_stats > acrobatics_stats
                 else target.acrobatics_check(battle, description='die_roll.contest')
             )
-            grapple_success = strength_roll.result() >= contested_roll.result()
+            # A tied contest leaves the situation unchanged (SRD 5.1 p. 77).
+            grapple_success = strength_roll.result() > contested_roll.result()
 
         self.result = [{
             'source': self.source,
