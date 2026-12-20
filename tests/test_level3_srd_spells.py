@@ -182,6 +182,21 @@ class TestCallLightning(Level3SpellBase):
         self.battle.commit(action)
         return action
 
+    def test_one_roll_per_bolt_even_when_the_caster_is_in_range(self):
+        from natural20.spell.call_lightning_spell import CallLightningSpell
+
+        props = self.session.load_spell('call_lightning')
+        spell = CallLightningSpell(self.session, self.cleric, 'call_lightning', props)
+        force_save(self.goblin, 1)
+        force_save(self.cleric, 1)
+        bolts = []
+        for _ in range(2):
+            items = spell.bolt_items(self.cleric, self.battle, self.map, (2, 2), '3d10', 17)
+            hits = {x['target']: x['damage_roll'] for x in items if x['type'] == 'spell_damage'}
+            self.assertIs(hits[self.goblin], hits[self.cleric])
+            bolts.append(hits[self.goblin])
+        self.assertIsNot(bolts[0], bolts[1])
+
     def test_needs_open_sky(self):
         spell = self.session.load_spell('call_lightning')
         from natural20.utils.spell_requirements import environment_issue

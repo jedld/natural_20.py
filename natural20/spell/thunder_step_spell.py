@@ -38,11 +38,11 @@ class ThunderStepSpell(DamageScalingMixin, SaveForHalfMixin, MistyStepSpell):
             targets,
             ability=self.properties.get('departure_save', 'constitution'),
             dc=entity.spell_save_dc(HoldPersonSpell._caster_spell_ability(entity, spell_action)),
-            damage_roll=lambda _t: self._scaled_damage_roll(
+            damage_roll=self._scaled_damage_roll(
                 battle, self.properties.get('departure_damage', '3d10'),
                 self.properties.get('departure_damage_per_slot', '1d10'),
                 opts={'at_level': at_level}, base_level=base_level,
-                description='dice_roll.spells.thunder_step'),
+                description='dice_roll.spells.thunder_step') if targets else None,
             attack_name='thunder_step',
             damage_type=self.properties.get('damage_type', 'thunder'),
             battle=battle,
