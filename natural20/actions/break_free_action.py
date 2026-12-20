@@ -6,6 +6,7 @@ restrained creature whose effect object exposes:
 * ``escape_dc`` — DC of the check,
 * ``escape_skill`` — skill used (default ``athletics``; the check is a
   Strength (Athletics) check for Ensnaring Strike),
+* ``any_creature_can_free`` — optional, include nearby non-allies,
 * ``break_free(creature, by)`` — optional; ends the effect (defaults to
   ``creature.remove_effect(effect)``).
 """
@@ -55,11 +56,12 @@ class BreakFreeAction(Action):
 
     @staticmethod
     def candidates(entity, battle):
-        """``[(creature, restraint), ...]``: itself plus allies within reach."""
+        """Return the active effects this creature can try to end."""
         creatures = [entity]
         battle_map = battle.map_for(entity) if battle is not None else None
         if battle is not None:
             creatures += [e for e in battle.allies_of(entity) if e is not entity]
+            creatures += [e for e in battle.entities if e not in creatures and not e.dead()]
         out = []
         for creature in creatures:
             restraints = restraints_on(creature)
@@ -71,20 +73,37 @@ class BreakFreeAction(Action):
                 if battle_map.distance(entity, creature) * battle_map.feet_per_grid > BreakFreeAction.REACH_FT:
                     continue
             for restraint in restraints:
+                if creature is not entity and not battle.allies(entity, creature):
+                    if not getattr(restraint, 'any_creature_can_free', False):
+                        continue
+                    # Do not advertise a hidden opponent through the menu.
+                    if not battle.can_see(entity, creature):
+                        continue
                 out.append((creature, restraint))
         return out
 
     @staticmethod
-    def can(entity, battle, options=None):
+    def _can_act(entity, battle):
         if battle is not None and entity.total_actions(battle) <= 0:
             return False
         if hasattr(entity, 'conscious') and not entity.conscious():
             return False
-        return bool(BreakFreeAction.candidates(entity, battle))
+        return not (hasattr(entity, 'incapacitated') and entity.incapacitated())
+
+    @classmethod
+    def _active_restraint(cls, actor, target, battle, selected):
+        if not cls._can_act(actor, battle):
+            return None
+        return next((effect for creature, effect in cls.candidates(actor, battle)
+                     if creature is target and (selected is None or effect is selected)), None)
+
+    @staticmethod
+    def can(entity, battle, options=None):
+        return BreakFreeAction._can_act(entity, battle) and bool(BreakFreeAction.candidates(entity, battle))
 
     @staticmethod
     def options_for(session, entity, battle):
-        if not BreakFreeAction.can(entity, battle):
+        if not BreakFreeAction._can_act(entity, battle):
             return []
         options = []
         for creature, restraint in BreakFreeAction.candidates(entity, battle):
@@ -110,11 +129,14 @@ class BreakFreeAction(Action):
         return {
             'action': self,
             'param': [{'type': 'select_target', 'num': 1, 'range': self.REACH_FT,
-                       'target_types': ['self', 'allies']}],
+                       'target_types': ['self', 'allies', 'enemies']}],
             'next': set_target,
         }
 
     def ai_value(self, battle):
+        if (battle is not None and self.target is not None and self.target is not self.source
+                and not battle.allies(self.source, self.target)):
+            return -1.0
         restraint = self.restraint or next(iter(restraints_on(self.target or self.source)), None)
         if restraint is None:
             return 0
@@ -130,8 +152,9 @@ class BreakFreeAction(Action):
     def resolve(self, session, map=None, opts=None):
         battle = (opts or {}).get('battle')
         target = self.target or self.source
-        restraint = self.restraint or next(iter(restraints_on(target)), None)
         self.result = []
+        # A selected effect may expire, change target, or leave reach.
+        restraint = self._active_restraint(self.source, target, battle, self.restraint)
         if restraint is None:
             return self
         skill = getattr(restraint, 'escape_skill', 'athletics') or 'athletics'
@@ -159,6 +182,8 @@ class BreakFreeAction(Action):
             return None
         session = session or (battle.session if battle is not None else item['source'].session)
         target, restraint = item['target'], item['restraint']
+        if BreakFreeAction._active_restraint(item['source'], target, battle, restraint) is None:
+            return None
         if battle is not None:
             battle.consume(item['source'], 'action')
         if item['success']:

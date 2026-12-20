@@ -27,6 +27,8 @@ class EnsnaringStrikeSpell(WeaponHitSpell):
     DURATION_SECONDS = 60
     escape_skill = 'athletics'
     escape_label = 'Ensnaring Strike'
+    # SRD 5.2.1 p. 128 allows any creature in reach to help.
+    any_creature_can_free = True
 
     def __init__(self, session, source, spell_name, details):
         super().__init__(session, source, spell_name, details)
