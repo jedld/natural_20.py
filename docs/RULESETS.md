@@ -148,6 +148,7 @@ inventory after the attack (stowing stands in for sheathing and dropping). The d
 (`Entity.check_equip`). `PlayerCharacter` lists a draw attack (and a throw) for each carried weapon the hands can
 take, and an attack-then-stow when one or more stows can make room for a carried weapon. Switching from two held
 weapons to a two-handed weapon takes two separate stows. Each attack still stows at most one weapon.
+If a held weapon runs out of ammunition, an Unarmed Strike can put it away to free the hand for a carried weapon.
 Opportunity, bonus-action and legendary attacks and NPC stat-block attacks never draw or stow. Not modelled:
 drawing a weapon you do not attack with, unequipping before an attack, equipping after one.
 Validation keys: `validation.attack.hands_full`, `one_weapon_swap`, `no_object_interaction`, `weapon_swap`.

@@ -212,6 +212,31 @@ def test_can_stow_each_copy_of_a_pair_of_identical_weapons():
     assert any(a.stow_after == 'longsword' for a in arena.attacks())
 
 
+@pytest.mark.parametrize('ruleset', ['2014', '2024'])
+def test_empty_bow_can_be_stowed_after_an_unarmed_strike(ruleset):
+    arena = Arena(ruleset, ['longbow'], {'shortsword': 1})
+    assert not arena.issues(arena.attack('unarmed_attack', stow_after='longbow'))
+    attacks = arena.attacks()
+    assert not [a for a in attacks if a.using in ('longbow', 'shortsword')]
+    stow = [a for a in attacks if a.using == 'unarmed_attack' and a.stow_after == 'longbow']
+    assert len(stow) == 1
+    arena.run(stow[0])
+    assert arena.held() == [] and arena.carried('longbow') == 1
+    arena.pc.reset_turn(arena.battle)
+    strike = next(a for a in arena.attacks() if a.using == 'shortsword')
+    arena.run(strike)
+    assert arena.held() == ['shortsword']
+
+
+def test_loaded_bow_uses_its_own_stow_attack():
+    arena = Arena('2024', ['longbow'], {'arrows': 1, 'shortsword': 1})
+    stow = [a for a in arena.attacks() if a.stow_after]
+    assert len(stow) == 1 and stow[0].using == 'longbow'
+    arena.run(stow[0])
+    assert arena.held() == []
+    assert arena.carried('arrows') == 0
+
+
 def test_round_trip_keeps_stow_after():
     arena = Arena('2024', SWORD_AND_SHIELD, {'javelin': 6})
     action = arena.attack('longsword', stow_after='longsword')

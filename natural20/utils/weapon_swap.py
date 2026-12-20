@@ -199,7 +199,20 @@ def swap_attack_variants(entity, session, battle, weapon_attacks, valid_weapon_t
         for attack in weapon_attacks:
             if not attack.thrown and held(entity, attack.using):
                 stowable.setdefault(attack.using, attack)
-        freed = sum(entity.hand_slots_required(item) for item in entity.equipped_items()
+        # An empty bow occupies both hands but has no attack with
+        # which to put it away. An Unarmed Strike (e.g. a kick) is
+        # still an attack for the purpose of stowing a weapon.
+        equipped = entity.equipped_items()
+        for item in equipped:
+            using = item['name']
+            if item.get('subtype') != 'weapon' or using in stowable:
+                continue
+            ammo = (session.load_weapon(using) or {}).get('ammo')
+            if ammo and entity.item_count(ammo) == 0:
+                strike = AttackAction(session, entity, 'attack')
+                strike.using = 'unarmed_attack'
+                stowable[using] = strike
+        freed = sum(entity.hand_slots_required(item) for item in equipped
                     if item['name'] in stowable and item.get('subtype') == 'weapon')
         remaining = entity.used_hand_slots() - freed
         if not any(remaining + entity.hand_slots_required(entity._to_item(w, d)) <= 2.0
