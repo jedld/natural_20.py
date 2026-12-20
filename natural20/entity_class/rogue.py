@@ -69,9 +69,30 @@ class Rogue:
             return False
         if advantage:
             return True
-        if battle and battle.enemy_in_melee_range(target, [self]):
+        if battle and self._sneak_attack_support(battle, target):
             return True
         return self._rakish_audacity_sneak_attack(battle, target, weapon)
+
+    def _sneak_attack_support(self, battle, target):
+        # SRD 5.1 p. 39 and 5.2.1 p. 62 use a fixed five feet. The target
+        # need not see the helper, and the helper's weapon reach is irrelevant.
+        battle_map = battle.map_for(target)
+        if battle_map is None or target not in battle_map.entities:
+            return False
+        needs_ally = battle.session.ruleset.sneak_attack_requires_ally()
+        for other in battle.entities:
+            if other in (self, target) or other not in battle_map.entities:
+                continue
+            if needs_ally:
+                if not battle.allies(self, other):
+                    continue
+            elif not battle.opposing(target, other):
+                continue
+            if battle_map.distance(target, other) * battle_map.feet_per_grid > 5:
+                continue
+            if not other.incapacitated():
+                return True
+        return False
 
     def _rakish_audacity_sneak_attack(self, battle, target, weapon):
         if not battle or not self.class_feature('rakish_audacity'):

@@ -182,6 +182,10 @@ class Ruleset(ABC):
         """Size-based grappling movement cost from 2024 rules."""
         return bool(self._override("phb_2024_grapple_move_cost", False))
 
+    def sneak_attack_requires_ally(self) -> bool:
+        """2014 Sneak Attack accepts another enemy of the target (SRD 5.1 p. 39)."""
+        return bool(self._override("sneak_attack_requires_ally", False))
+
     def grappled_attack_disadvantage(self) -> bool:
         """2024 Grappled condition: disadvantage on attacks against anyone but the grappler."""
         return bool(self._override("grappled_attack_disadvantage", False))
