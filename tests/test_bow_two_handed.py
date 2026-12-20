@@ -74,14 +74,14 @@ def test_bow_needs_both_hands(bow):
     assert fighter.check_equip('scimitar') == 'hands_full'
 
 
-def test_longbow_scimitar_shortsword_count_three_hands():
+def test_longbow_scimitar_shortsword_count_four_hands():
     session = Session(root_path='tests/fixtures', event_manager=EventManager())
     fighter = _fighter(session)
     fighter.unequip_all()
     for item in ('longbow', 'scimitar', 'shortsword'):
         fighter.equip(item, ignore_inventory=True)
-    # Two hands for the bow, half a hand for each Light blade.
-    assert fighter.used_hand_slots() == 3.0
+    # Two hands for the bow, one hand for each Light blade.
+    assert fighter.used_hand_slots() == 4.0
 
 
 class _StickyFudge(dict):
