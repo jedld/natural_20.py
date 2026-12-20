@@ -50,6 +50,9 @@ def setup(tmp_path):
     battle_map = Map(session, 'maps/empty_map')
     battle = Battle(session, battle_map)
     ranger = PlayerCharacter.load(session, 'elf_ranger.yml')
+    # Both bows in the loading and mastery tests need ammunition.
+    ranger.add_item('arrows', 10)
+    ranger.add_item('bolts', 10)
     ranger.properties['class_features'] = list(ranger.properties.get('class_features') or []) + ['extra_attack']
     ranger.properties['feats'] = []
     goblin = session.npc('goblin')

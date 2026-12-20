@@ -1212,6 +1212,10 @@ class PlayerCharacter(Entity, Fighter, Rogue, Wizard, Cleric, Paladin, Warlock, 
       unarmed_attack.using = 'unarmed_attack'
       weapon_attacks.append(unarmed_attack)
 
+    # Include draws and untargeted menus in the free-hand check.
+    from natural20.utils.weapon_loading import ammunition_issue
+    weapon_attacks = [a for a in weapon_attacks if not ammunition_issue(a)]
+
     # assign possible attack targets
     if battle and auto_target:
       final_attack_list = []

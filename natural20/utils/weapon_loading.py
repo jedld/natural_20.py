@@ -35,6 +35,33 @@ def _load_weapon(entity, weapon):
         return None
 
 
+def ammunition_issue(action):
+    """Check ammunition before drawing, without looking at the target.
+
+    SRD 5.1 p. 64 and 5.2.1 p. 89. Loading a one-handed weapon needs
+    the other hand. This is separate from the Loading property.
+    """
+    using = getattr(action, 'using', None)
+    if not using or getattr(action, 'npc_action', None):
+        return None
+    source = action.source
+    if source.npc():
+        return None
+    weapon = _load_weapon(source, using)
+    if not weapon or not weapon.get('ammo'):
+        return None
+    if source.item_count(weapon['ammo']) < 1:
+        return 'validation.attack.no_ammunition'
+    properties = weapon.get('properties') or []
+    if 'ammunition' not in properties or 'two_handed' in properties:
+        return None
+    from natural20.utils.weapon_swap import held
+    own_hand = source.hand_slots_required(source._to_item(using, weapon)) if held(source, using) else 0
+    if source.is_grappling() or source.used_hand_slots() > own_hand:
+        return 'validation.attack.ammunition_hand'
+    return None
+
+
 def has_loading(entity, weapon):
     """True when firing ``weapon`` is limited by its Loading property."""
     weapon = _load_weapon(entity, weapon)
