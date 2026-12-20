@@ -161,10 +161,20 @@ class ConditionSpellEffect:
         spec = self.spec
         if battle is not None:
             self._battle = battle
+        added = []
         for status in spec.get('conditions') or []:
-            if status not in target.statuses:
+            if status not in target.statuses and not target.immune_to_condition(status, source=self.source):
                 target.statuses.append(status)
+                added.append(status)
         target.incapacitated(battle=battle)
+        # When the caster fails inside their own cube, Incapacitated
+        # immediately ends concentration. This target is not registered
+        # yet, so dismiss() could only clean up the previous targets.
+        if self.ended:
+            for status in added:
+                if status in target.statuses:
+                    target.statuses.remove(status)
+            return
         if spec.get('charmed'):
             from natural20.utils.monster_traits import apply_charm
             apply_charm(target, self.source, duration=self.duration, repeat_save_when_harmed=False)
@@ -398,7 +408,7 @@ class ConditionSaveSpell(Spell):
             found = []
             for x, y in self._area_squares(battle_map, target):
                 for creature in battle_map.entities_at(x, y):
-                    if creature not in found and creature is not entity and hasattr(creature, 'register_effect'):
+                    if creature not in found and hasattr(creature, 'register_effect'):
                         found.append(creature)
             return found
         if isinstance(target, tuple):
@@ -417,11 +427,15 @@ class ConditionSaveSpell(Spell):
                     return False
         return True
 
-    def _can_see_caster(self, creature, entity, battle_map):
+    def _meets_sight_requirement(self, creature, entity, battle_map):
         if not self.spec.get('requires_sight') or battle_map is None:
             return True
-        if callable(getattr(creature, 'blinded', None)) and creature.blinded():
+        if creature.blinded() or creature.unconscious():
             return False
+        if self.spec.get('area'):
+            # Hypnotic Pattern fills the cube. An observer inside sees the
+            # pattern even when the caster is invisible or behind cover.
+            return True
         try:
             return bool(battle_map.can_see(creature, entity))
         except Exception:
@@ -466,7 +480,7 @@ class ConditionSaveSpell(Spell):
                     and self._ally(creature, entity, battle):
                 warded.append(creature)
                 continue
-            if creature.dead() or not eligible(spec, creature, entity) or not self._can_see_caster(creature, entity, battle_map):
+            if creature.dead() or not eligible(spec, creature, entity) or not self._meets_sight_requirement(creature, entity, battle_map):
                 results.append({'type': 'spell_miss', 'source': entity, 'target': creature,
                                 'attack_name': name, 'message': 'unaffected', 'spell': self.properties})
                 continue
@@ -516,6 +530,8 @@ class ConditionSaveSpell(Spell):
             })
         for target in targets:
             effect.afflict(target, battle)
+            if effect.ended:
+                break
             session.event_manager.received_event({
                 'event': 'spell_debuff', 'spell': item.get('effect'),
                 'source': source, 'target': target,
