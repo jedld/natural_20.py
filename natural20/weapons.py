@@ -83,7 +83,7 @@ def compute_max_weapon_range(session, action, range=None):
 
     return range
 
-def damage_modifier(entity, weapon, second_hand=False, thrown=False):
+def damage_modifier(entity, weapon, second_hand=False, thrown=False, drawing=None):
     from natural20.utils.item_mechanics import effective_item_meta
     weapon = effective_item_meta(entity, weapon)
     damage_mod = entity.attack_ability_mod(weapon)
@@ -104,9 +104,13 @@ def damage_modifier(entity, weapon, second_hand=False, thrown=False):
     # applies only "when used with two hands to make a MELEE attack"
     # (SRD 5.2.1 p.90), so a thrown versatile weapon (Spear) always uses
     # the one-handed die.
-    if (not thrown
-            and 'versatile' in weapon.get('properties', [])
-            and entity.used_hand_slots() <= 1.0):
+    # A damage preview runs before resolve equips a carried weapon.
+    # Count the hand it will use without moving any inventory items.
+    draw_hands = entity.hand_slots_required(entity._to_item(drawing, weapon)) if drawing else 0
+    two_handed_melee = (not thrown
+                        and 'versatile' in weapon.get('properties', [])
+                        and entity.used_hand_slots() + draw_hands <= 1.0)
+    if two_handed_melee:
         damage_roll = weapon.get('damage_2')
     else:
         damage_roll = weapon.get('damage')
@@ -137,8 +141,11 @@ def damage_modifier(entity, weapon, second_hand=False, thrown=False):
         if cur_size < 4:
             damage_roll = '1d4'
 
-    # duelist class feature
-    if entity.class_feature('dueling') and weapon.get('type') == 'melee_attack' and entity.used_hand_slots(weapon_only=True) <= 1.0:
+    # Dueling applies to the weapon wielded in one hand (SRD 5.1 p. 24).
+    if (entity.class_feature('dueling') and weapon.get('type') == 'melee_attack'
+            and 'unarmed' not in weapon.get('properties', [])
+            and not two_handed_melee
+            and entity.used_hand_slots(weapon_only=True) + draw_hands <= 1.0):
         damage_mod += 2
 
     # Barbarian - Rage (5e SRD): while raging, gain a damage bonus on

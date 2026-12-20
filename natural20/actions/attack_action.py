@@ -6,6 +6,7 @@ from natural20.die_roll import DieRoll
 from natural20.entity import Entity
 from natural20.item_library.common import Ground
 from natural20.weapons import damage_modifier, target_advantage_condition
+from natural20.utils.weapon_swap import weapon_to_draw
 from natural20.utils.attack_util import after_attack_roll_hook, damage_event
 from natural20.utils.ac_utils import effective_ac
 from natural20.spell.effects.life_drain_effect import LifeDrainEffect
@@ -177,17 +178,18 @@ class AttackAction(Action):
                 and 'unarmed' in (weapon.get('properties') or [])
             ):
                 weapon_name = "Cat's Claws"
+            drawing = weapon_to_draw(self)
             label = self.t(i18n_token, name=str(self.action_type), weapon_name=weapon_name,
                      mod=f"+{attack_mod}" if attack_mod >= 0 else attack_mod,
                      dmg=damage_modifier(self.source, weapon, second_hand=self.second_hand(),
+                                         drawing=drawing,
                                          thrown=bool(self.thrown)))
             from natural20.weapon_mastery import active_masteries, MASTERY_LABELS
             masteries = active_masteries(self.source, weapon)
             if masteries:
                 names = ", ".join(MASTERY_LABELS.get(m, m.title()) for m in masteries)
                 label = f"{label} [{names}]"
-            from natural20.utils.weapon_swap import weapon_to_draw
-            if weapon_to_draw(self):
+            if drawing:
                 label = f"{label} {self.t('action.attack_draws', weapon_name=weapon_name)}"
             if self.stow_after:
                 stowed = self.session.load_weapon(self.stow_after) or {}
@@ -1654,6 +1656,7 @@ class AttackAction(Action):
             ammo_type = weapon.get('ammo', None)
             attack_mod = self.source.attack_roll_mod(weapon)
             damage_roll = damage_modifier(self.source, weapon, second_hand=self.second_hand(),
+                                          drawing=weapon_to_draw(self),
                                           thrown=bool(self.thrown))
 
             # Tabaxi - Cat's Claws: unarmed strikes deal slashing damage.
