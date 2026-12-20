@@ -279,8 +279,9 @@ def compute_advantages_and_disadvantages(session, source, target, weapon,
     if getattr(target, 'unconscious', lambda: False)():
         advantage.append('target_unconscious')
 
-    if target.poisoned():
-        disadvantage.append('target_poisoned')
+    # Poisoned affects the attacker's rolls (SRD 5.2.1 p. 186).
+    if source.poisoned():
+        disadvantage.append('poisoned')
     if not source.proficient_with_equipped_armor():
         disadvantage.append('armor_proficiency')
     if _squeeze_mods and target.squeezed():

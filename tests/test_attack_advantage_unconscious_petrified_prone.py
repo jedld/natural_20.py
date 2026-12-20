@@ -155,3 +155,33 @@ def test_without_a_map_the_attack_type_decides(weapon, thrown, expected):
         assert 'target_is_prone' in advantage and 'target_is_prone_range' not in disadvantage
     else:
         assert 'target_is_prone_range' in disadvantage and 'target_is_prone' not in advantage
+
+
+@pytest.mark.parametrize('edition', EDITIONS)
+@pytest.mark.parametrize('distance,weapon', [(1, 'rapier'), (5, 'longbow'), (5, FIRE_BOLT)])
+def test_poison_penalizes_attacks_by_the_poisoned_creature(edition, distance, weapon):
+    # SRD 5.1 p. 359 and SRD 5.2.1 p. 186, Poisoned.
+    session, battle, attacker, foe = _duel(distance, edition)
+
+    def modifier():
+        return target_advantage_condition(session, attacker, foe, weapon, battle=battle,
+                                          consume_masteries=False)[0]
+
+    assert modifier() == 0
+    foe.statuses.append('poisoned')
+    assert modifier() == 0
+    attacker.statuses.append('poisoned')
+    assert modifier() == -1
+    foe.statuses.remove('poisoned')
+    assert modifier() == -1
+
+
+@pytest.mark.parametrize('edition', EDITIONS)
+def test_poisoned_attacker_rolls_with_disadvantage(edition):
+    session, battle, attacker, foe = _duel(1, edition)
+    attacker.statuses.append('poisoned')
+    action = autobuild(session, AttackAction, attacker, battle, match=[foe, 'vicious_rapier'])[0]
+    battle.action(action)
+    rolled = next(item for item in action.result if item.get('adv_info') is not None)
+    assert rolled['advantage_mod'] == -1
+    assert 'poisoned' in rolled['adv_info'][1]
