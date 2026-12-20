@@ -256,7 +256,10 @@ class AttackAction(Action):
 
     def validate(self, battle_map=None, target=None, battle=None):
         super().validate(battle_map, target=target, battle=battle)
-        from natural20.utils.weapon_loading import action_blocked
+        from natural20.utils.weapon_loading import action_blocked, ammunition_issue
+        issue = ammunition_issue(self)
+        if issue:
+            self.add_validation_issue(issue)
         if action_blocked(self, battle):
             self.add_validation_issue('validation.attack.loading')
         from natural20.utils.weapon_swap import swap_issue
@@ -919,7 +922,12 @@ class AttackAction(Action):
         # Equipping and Unequipping Weapons (natural20/utils/weapon_swap.py):
         # a carried weapon is drawn before the attack roll, a stowed one goes
         # back into the inventory after the attack.
+        from natural20.utils.weapon_loading import ammunition_issue
         from natural20.utils.weapon_swap import draw_weapon, swap_item
+        # A previous shot may have used the last piece of ammunition.
+        if ammunition_issue(self):
+            self.result.clear()
+            return self
         drawn = draw_weapon(self)
         if drawn:
             self._drawn_weapon = drawn

@@ -449,6 +449,8 @@ en:
       target_condition: The target doesn't meet this attack's requirements (e.g. it must be grappled, incapacitated, restrained or willing).
       target_creature_type: This attack can't affect that kind of creature.
       loading: This Loading weapon was already fired during this Attack action.
+      no_ammunition: You have no ammunition left for this weapon.
+      ammunition_hand: You need a free hand to load this weapon.
       hands_full: Not enough free hands to draw this weapon.
       one_weapon_swap: You can equip or unequip only one weapon with each attack.
       no_object_interaction: Your free object interaction this turn is already used.
