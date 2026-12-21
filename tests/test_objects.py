@@ -77,7 +77,8 @@ class TestObjects(unittest.TestCase):
         self.entity.reset_turn(self.battle)
         print(MapRenderer(self.map).render(self.battle))
         path = PathCompute(self.battle, self.map, self.entity).compute_path(1, 6, 4, 6)
-        self.assertEqual(path, [(1, 6), (2, 6), (3, 6), (4, 6)])
+        # Equal-length routes are legal; this one steps beside the spawner.
+        self.assertEqual(path, [(1, 6), (2, 5), (3, 5), (4, 6)])
         action = MoveAction(self.session,self.entity, 'move')
         action.move_path = path
         self.assertEqual(count_goblins(), 1)

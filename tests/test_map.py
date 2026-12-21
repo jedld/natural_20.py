@@ -239,17 +239,18 @@ class TestMap(unittest.TestCase):
         print(MapRenderer(map).render())
         path_compute = PathCompute(session, map, character4)
         computed_path = path_compute.compute_path(0, 5, 1, 4)
-        self.assertEqual(computed_path, [(0, 5), (0, 4), (1, 3), (1, 4)])
+        # Diagonals cannot cut the thin-wall corners.
+        self.assertEqual(computed_path, [(0, 5), (0, 4), (0, 3), (1, 3), (1, 4)])
         render = MapRenderer(map)
         print(render.render(path=computed_path, path_char='+'))
         computed_path = path_compute.compute_path(0, 5, 1, 5)
-        self.assertEqual(computed_path, [(0, 5), (1, 6), (2, 5), (1, 5)])
+        self.assertEqual(computed_path, [(0, 5), (0, 4), (0, 3), (1, 3), (1, 4), (1, 5)])
         render = MapRenderer(map)
         print(render.render(path=computed_path, path_char='+'))
         computed_path = path_compute.compute_path(1, 5, 0, 5)
         render = MapRenderer(map)
         print(render.render(path=computed_path, path_char='+'))
-        self.assertEqual(computed_path, [(1, 5), (2, 5), (1, 6), (0, 5)])
+        self.assertEqual(computed_path, [(1, 5), (1, 4), (1, 3), (0, 4), (0, 5)])
 
 
     def test_directional_doors_pathing(self):
@@ -273,14 +274,15 @@ class TestMap(unittest.TestCase):
         door2.open()
         computed_path = path_compute.compute_path(0, 5, 1, 4)
         # computed_path = path_compute.compute_path(0, 5, 1, 5)
-        self.assertEqual(computed_path, [(0, 5), (1, 6), (2, 5), (1, 4)])
+        # Door-wall corners block the old diagonal shortcut.
+        self.assertEqual(computed_path, [(0, 5), (0, 6), (1, 6), (2, 6), (2, 5), (1, 4)])
         render = MapRenderer(map)
         print(render.render(path=computed_path, path_char='+'))
         computed_path = path_compute.compute_path(0, 5, 4, 2)
         self.assertIsNone(computed_path)
         door3.open()
         computed_path = path_compute.compute_path(0, 5, 4, 2)
-        self.assertListEqual(computed_path, [(0, 5), (1, 6), (2, 5), (2, 4), (2, 3), (3, 3), (4, 2)])
+        self.assertListEqual(computed_path, [(0, 5), (0, 6), (1, 6), (2, 6), (2, 5), (2, 4), (2, 3), (3, 3), (4, 2)])
         computed_path = path_compute.compute_path(1, 5, 0, 5)
         # render = MapRenderer(map)
         print(render.render(path=computed_path, path_char='+'))
@@ -293,7 +295,7 @@ class TestMap(unittest.TestCase):
         # self.assertEqual(computed_path, [(0, 5), (1, 6), (2, 5), (3, 4), (4, 5)])
         computed_path = path_compute.compute_path(0, 5, 5, 6)
         print(render.render(path=computed_path, path_char='+'))
-        self.assertListEqual(computed_path, [(0, 5),(0, 4),(0, 3),(0, 2),(0, 1),(1, 0),(2, 1),(3, 1),(4, 1),(5, 2),(5, 3),(5, 4),(5, 5),(5, 6)])
+        self.assertListEqual(computed_path, [(0, 5), (0, 4), (0, 3), (0, 2), (0, 1), (0, 0), (1, 0), (2, 0), (3, 1), (4, 1), (5, 1), (5, 2), (5, 3), (5, 4), (5, 5), (5, 6)])
 
     def test_directional_walls_closed(self):
         """

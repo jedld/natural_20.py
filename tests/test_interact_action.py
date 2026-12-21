@@ -248,7 +248,6 @@ class TestInteractAction(unittest.TestCase):
             'Prone',
             'SecondWind',
             'Help',
-            'Grapple',
             'Shove',
             'Push',
             'UseItem: healing_potion',

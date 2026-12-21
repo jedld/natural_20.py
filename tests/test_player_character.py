@@ -186,7 +186,8 @@ class TestPlayerCharacter(unittest.TestCase):
 
     def test_fighter_available_actions(self):
         self.player = self.load_fighter_character()
-        expected_actions = ['Dash', 'Disengage', 'Dodge', 'Ready', 'Prone', 'SecondWind', 'Help', 'Grapple', 'Shove', 'Push', 'UseItem: healing_potion', 'Look', 'Speak', 'Pickpocket']
+        # Rapier, longbow and shield occupy every hand, so Grapple is unavailable.
+        expected_actions = ['Dash', 'Disengage', 'Dodge', 'Ready', 'Prone', 'SecondWind', 'Help', 'Shove', 'Push', 'UseItem: healing_potion', 'Look', 'Speak', 'Pickpocket']
         self.assertEqual([str(action) for action in self.player.available_actions(self.session, self.battle)], expected_actions)
 
     def test_fighter_to_h(self):

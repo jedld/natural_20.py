@@ -4,14 +4,18 @@ Workflows live in [`.github/workflows/`](../.github/workflows):
 
 | Workflow | What it runs |
 |---|---|
-| `python-tests.yml` → `test` job | `pytest tests -q --ignore=tests/webapp --dist=worksteal -n auto --timeout=240 --timeout-method=thread --durations=20` (engine) |
-| `python-tests.yml` → `webapp` job | `pytest n20-webapp/tests/webapp -q --dist=worksteal -n 1` |
+| `python-tests.yml` → `test` job on upstream `push` | `pytest tests -q --ignore=tests/webapp --dist=worksteal -n auto --timeout=240 --timeout-method=thread --durations=20` (full engine suite) |
+| `python-tests.yml` → `test` job on `pull_request` or a fork | public engine subset listed in the workflow; no campaign checkout |
+| `python-tests.yml` → `webapp` job | `pytest n20-webapp/tests/webapp -q --dist=worksteal -n 1` on upstream `push` only |
 | `js-tests.yml` | `npx jest` in `n20-webapp/` |
 
-## Private submodules
+## Submodules
 
-Both CI jobs check out the private submodules (`n20-webapp`, `user_levels`)
-with the composite action [`.github/actions/submodule-checkout/`](../.github/actions/submodule-checkout/action.yml),
+`jedld/natural_20.py` and `jedld/n20-webapp` are public. `user_levels`
+(`jedld/n20-campaigns`) stays private.
+
+Upstream **push** jobs check out both submodules with the composite action
+[`.github/actions/submodule-checkout/`](../.github/actions/submodule-checkout/action.yml),
 which uses **per-repo read-only SSH deploy keys** stored as secrets:
 
 - `N20_WEBAPP_SSH_KEY` → `jedld/n20-webapp` deploy key (read-only)
@@ -22,32 +26,22 @@ A single account-wide key is deliberately not used (read-only blast radius per r
 `user_levels` additionally runs `git lfs install && git -C user_levels lfs pull`
 (campaign audio).
 
-## Fork PRs and secrets (`pull_request_target`)
+## Pull requests and public checks
 
-GitHub only passes repository **secrets** to a workflow run when the run has
-the base repo's context. With the plain `pull_request` trigger, runs from
-**forked** repositories receive only `GITHUB_TOKEN`, so the composite
-submodule-checkout action wrote an **empty** SSH key
-(`printf '%s\n' "" > ~/.ssh/id_n20_webapp`) and every job failed with
-`Load key ...: error in libcrypto` at the first `git submodule` command
-(see PR #25's CI run).
+GitHub now blocks `pull_request_target` on public repositories by default, so
+those runs failed at startup before a runner began. Both workflows use the
+plain **`pull_request`** trigger with `permissions: contents: read` and
+`persist-credentials: false`.
 
-Both workflows therefore use the **`pull_request_target`** trigger:
+PR runs and pushes to forks do **not** receive the deploy-key secrets, and
+they never check out `user_levels`. The JS job fetches the pinned public
+`n20-webapp` gitlink over HTTPS. The Python job runs a public engine subset
+that only needs `templates/` and `tests/fixtures`. Upstream pushes keep the
+full engine and webapp suites, including the private campaigns.
 
-- the run executes in the base repo's context and gets the deploy-key
-  secrets even for fork PRs;
-- `actions/checkout@v6` must pin `ref: ${{ github.event.pull_request.head.sha || github.ref }}`
-  — under `pull_request_target` the default checkout is the **base** branch,
-  and without the `ref` the tests would run the wrong code;
-- push-event runs are unchanged (`github.event.pull_request` is absent, so
-  `github.ref` is the pushed branch).
-
-Trade-off (standard for private-repo submodules): PR code runs with access
-to the secrets and can write workflow status. This repo is private and PRs
-come from trusted collaborators (or the maintainer via a base-repo branch),
-so unvetted-fork exposure is not a concern; the deploy keys are read-only.
-`pull-requests: write` is deliberately not requested — CI only needs the
-checkout and the secrets.
+This keeps untrusted PR code away from the campaign deploy key. The public
+subset is intentionally smaller than the push suite; campaign-backed failures
+still show up on the next upstream push.
 
 ## Standalone `n20-webapp` repo CI
 
@@ -83,13 +77,9 @@ shadow the engine-root detection in `test_campaign_config` and
 and friends fail (only `test_approach_through_door` and `test_campaign_config`
 guard with skips).
 
-Note: Actions minutes on the **private** `n20-webapp` repo draw on the
-account's paid/spending-limit plan. If payments fail or the spending limit
-is hit, jobs fail in seconds with **zero steps** and the annotation
-"The job was not started because recent account payments have failed or
-your spending limit needs to be increased" — that is a billing condition
-(*Settings → Billing and plans*), not a workflow bug. The public engine
-repo's `webapp` job still covers the same test suite on free public minutes.
+Note: `n20-webapp` is public, so its standalone workflows use public Actions
+minutes. The engine repo's `webapp` job still covers the same test suite from
+the monorepo side on upstream pushes.
 
 ## Engine job sizing
 
